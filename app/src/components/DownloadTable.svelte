@@ -3,10 +3,11 @@
   import { formatBytes, formatDate, formatEta, formatSpeed } from "../lib/format";
   import { progressPct, rowStatus, type Row, type SortKey } from "../lib/model";
   import { queueSchedule } from "../lib/queueSchedule.svelte";
-  import { setHeld, setSummary, type ZipSet } from "../lib/sets";
+  import { hasNotes, setHeld, setSummary, type ZipSet } from "../lib/sets";
   import { space } from "../lib/space.svelte";
   import Icon from "./Icon.svelte";
   import ProgressBar from "./ProgressBar.svelte";
+  import SetNotes from "./SetNotes.svelte";
 
   let { onopen }: { onopen: (id: string) => void } = $props();
 
@@ -44,9 +45,13 @@
     }
   }
 
+  /** The column is narrow; the full sentence is its tooltip. */
+  const NEEDS_SPACE = "Needs space";
+
   /** "Status" of a whole set: what holds it back, else how far it is. */
   function setStatus(set: ZipSet): string {
-    if (set.total.state === "queued") return setHeld(set, space.report) ?? queueSchedule.wait ?? `${set.done} of ${set.all.length} done`;
+    if (set.total.state === "queued" && setHeld(set, space.report)) return NEEDS_SPACE;
+    if (set.total.state === "queued" && queueSchedule.wait) return queueSchedule.wait;
     return set.failed > 0 ? `${set.failed} failed` : `${set.done} of ${set.all.length} done`;
   }
 
@@ -82,7 +87,7 @@
     <td class="num c-speed">{row.state === "downloading" ? formatSpeed(row.speed_bps) : "—"}</td>
     <td class="num c-eta">{row.state === "downloading" ? formatEta(row.eta_s) : "—"}</td>
     <td class="status" class:bad={row.state === "failed"} title={row.error_message ?? rowStatus(row, downloads.confirms.includes(row.id), space.wait(row) ?? queueSchedule.wait)}>
-      {rowStatus(row, downloads.confirms.includes(row.id), space.wait(row) ?? queueSchedule.wait)}
+      {space.wait(row) ? NEEDS_SPACE : rowStatus(row, downloads.confirms.includes(row.id), queueSchedule.wait)}
     </td>
     <td class="num added c-added">{formatDate(row.created_at)}</td>
   </tr>
@@ -130,7 +135,7 @@
     </td>
     <td class="num c-speed">{row.state === "downloading" ? formatSpeed(row.speed_bps) : "—"}</td>
     <td class="num c-eta">{row.state === "downloading" ? formatEta(row.eta_s) : "—"}</td>
-    <td class="status" class:bad={set.failed > 0} title={setStatus(set)}>{setStatus(set)}</td>
+    <td class="status" class:bad={set.failed > 0} title={setHeld(set, space.report) ?? setStatus(set)}>{setStatus(set)}</td>
     <td class="num added c-added">{formatDate(row.created_at)}</td>
   </tr>
 {/snippet}
@@ -163,6 +168,11 @@
           {@const set = sets.get(row.id)}
           {#if set}
             {@render setRow(set)}
+            {#if hasNotes(set, sets.values(), downloads.quietRepeats)}
+              <tr class="notes" class:selected={set.shown.every((r) => downloads.selected.has(r.id))} data-set={set.key} onclick={(e) => clickSet(e, set)}>
+                <td colspan="7"><SetNotes {set} /></td>
+              </tr>
+            {/if}
             {#if downloads.openSets.has(set.key)}
               {#each set.shown as p (p.id)}{@render line(p, true)}{/each}
             {/if}
@@ -256,6 +266,16 @@
   }
   tr.set .count {
     font-weight: 400;
+  }
+  tr.set:has(+ .notes) td {
+    border-bottom-color: transparent;
+  }
+  tr.notes {
+    cursor: default;
+  }
+  tr.notes td {
+    padding: 0 8px 8px 32px;
+    color: var(--muted);
   }
   tr.part .name {
     padding-left: 34px;

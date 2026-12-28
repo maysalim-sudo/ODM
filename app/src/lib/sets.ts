@@ -127,6 +127,11 @@ export function missingText(s: ZipSet): string | null {
   return `Parts ${m.slice(0, -1).join(", ")} and ${m.at(-1)} aren't in the list`;
 }
 
+/** Whether a set has something to say under its name. */
+export function hasNotes(s: ZipSet, sets: Iterable<ZipSet>, quiet: Set<string>): boolean {
+  return s.missing.length > 0 || (!quiet.has(s.key) && repeatText(s, sets) !== null);
+}
+
 export function canExtract(s: ZipSet): boolean {
   return s.done === s.all.length;
 }

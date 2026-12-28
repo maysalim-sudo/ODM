@@ -51,6 +51,8 @@ class DownloadsStore {
   });
   /** The zip sets shown with their parts, by key. */
   openSets = $state<Set<string>>(new Set());
+  /** Sets whose "may be the same files" note was closed, until ODM restarts. */
+  quietRepeats = $state<Set<string>>(new Set());
   counts = $derived(counts(this.rows, this.filter.category));
   /** The download the "New download" dialog is about, if any. */
   confirmRow = $derived(nextConfirm(this.confirms, [...this.rows.values()]));
@@ -269,6 +271,10 @@ class DownloadsStore {
     if (open) next.add(key);
     else next.delete(key);
     this.openSets = next;
+  }
+
+  quietRepeat(key: string): void {
+    this.quietRepeats = new Set([...this.quietRepeats, key]);
   }
 
   toggleSort(key: SortKey): void {

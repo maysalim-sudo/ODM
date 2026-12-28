@@ -5,7 +5,6 @@
   import {
     groupRows,
     lineLabel,
-    moveInQueue,
     queueOrder,
     remaining,
     remainingLabel,
@@ -15,9 +14,11 @@
   } from "../lib/home";
   import { integration } from "../lib/integration.svelte";
   import { browserConnected, type Row } from "../lib/model";
+  import { collapse, expand, moveBlock, waitingIds, type ZipSet } from "../lib/sets";
   import DownloadCard from "./DownloadCard.svelte";
   import Icon from "./Icon.svelte";
   import ProblemCard from "./ProblemCard.svelte";
+  import SetCard from "./SetCard.svelte";
 
   let {
     onaction,
@@ -34,13 +35,22 @@
   const status = $derived(downloads.filter.status);
   const flat = $derived(status === "active" || status === "completed" || status === "failed");
   const waiting = $derived(downloads.visible.filter((r) => downloads.waitsForChoice(r.id)).map((r) => r.id));
-  const groups = $derived(flat ? [] : groupRows(downloads.visible, waiting));
-  const shown = $derived(flat ? downloads.visible : groups.flatMap((g) => g.rows));
-  const order = $derived(shown.map((r) => r.id));
+  const sets = $derived(downloads.collapsed.sets);
+  /** Zip sets count as one row here. */
+  const rows = $derived(downloads.collapsed.rows);
+  const groups = $derived(flat ? [] : groupRows(rows, waiting));
+  const shown = $derived(flat ? rows : groups.flatMap((g) => g.rows));
+  const parts = (row: Row): Row[] => sets.get(row.id)?.shown ?? [row];
+  const order = $derived(shown.flatMap(parts).map((r) => r.id));
 
   /** The whole queue, whatever the type filter hides: the order is saved for all of it. */
-  const queue = $derived(queueOrder([...downloads.rows.values()]));
-  const queueIds = $derived(queue.map((r) => r.id));
+  const all = $derived([...downloads.rows.values()]);
+  const queueIds = $derived(queueOrder(all).map((r) => r.id));
+  const queue = $derived.by(() => {
+    const c = collapse(all, all);
+    return { rows: queueOrder(c.rows), sets: c.sets };
+  });
+  const lines = $derived(new Map(queue.rows.map((r, i) => [r.id, lineLabel(i)])));
   /** Up next as shown, which a type filter can make shorter than the queue. */
   const nextRows = $derived(groups.find((g) => g.key === "next")?.rows ?? []);
 
@@ -56,36 +66,40 @@
     return out;
   }
 
-  /** The queue index for showing a row at `i` of the rows on screen. */
-  function queueIndex(i: number): number {
-    const target = nextRows[Math.min(i, nextRows.length - 1)];
-    return target ? queueIds.indexOf(target.id) : queueIds.length - 1;
-  }
+  /** Above or below another row on screen; a set moves, and is passed, as a whole. */
+  const above = (row: Row) => ({ before: waitingIds(row.id, sets)[0] });
+  const below = (row: Row) => ({ after: waitingIds(row.id, sets).at(-1) ?? row.id });
+  const at = (id: string) => listEl?.querySelector<HTMLElement>(`[data-row="${CSS.escape(id)}"], [data-set="${CSS.escape(id)}"]`);
 
-  async function move(id: string, to: "top" | number, refocus = false) {
+  async function move(id: string, to: Parameters<typeof moveBlock>[2], refocus = false) {
     sizeDir = null;
-    await downloads.reorder(moveInQueue(queueIds, id, to));
+    await downloads.reorder(moveBlock(queueIds, waitingIds(id, sets), to));
     if (refocus) {
       await tick();
-      listEl?.querySelector<HTMLElement>(`[data-row="${CSS.escape(id)}"]`)?.focus();
+      at(id)?.focus();
     }
   }
 
-  function act(row: Row, a: RowAction, i: number) {
+  /** Whether `a` was one of the moves in Up next. */
+  function moved(row: Row, a: RowAction, i: number): boolean {
     if (a === "move-top") void move(row.id, "top");
-    else if (a === "move-up") void move(row.id, queueIndex(i - 1), true);
-    else if (a === "move-down") void move(row.id, queueIndex(i + 1), true);
-    else onaction(row, a);
+    else if (a === "move-up") void move(row.id, above(nextRows[i - 1]), true);
+    else if (a === "move-down") void move(row.id, below(nextRows[i + 1]), true);
+    else return false;
+    return true;
   }
 
   function sortBySize() {
     const dir = sizeDir === "asc" ? "desc" : "asc";
-    void downloads.reorder(sortQueueBySize(queue, dir)).then(() => (sizeDir = dir));
+    const sorted = expand(sortQueueBySize(queue.rows, dir), queue.sets);
+    // The waiting parts of a set that is already running keep going first.
+    const rest = queueIds.filter((id) => !sorted.includes(id));
+    void downloads.reorder([...rest, ...sorted]).then(() => (sizeDir = dir));
   }
 
   /** The gap the pointer is nearest to: 0 is above the first row, length is below the last. */
   function gapAt(y: number): number {
-    const cards = nextRows.map((r) => listEl?.querySelector(`[data-row="${CSS.escape(r.id)}"]`));
+    const cards = nextRows.map((r) => at(r.id));
     const i = cards.findIndex((c) => {
       const b = c?.getBoundingClientRect();
       return b !== undefined && y < b.top + b.height / 2;
@@ -110,7 +124,7 @@
       if (!commit || gap === null) return;
       const from = nextRows.findIndex((r) => r.id === id);
       if (from === -1 || gap === from || gap === from + 1) return;
-      void move(id, queueIndex(gap > from ? gap - 1 : gap));
+      void move(id, gap < nextRows.length ? above(nextRows[gap]) : below(nextRows[gap - 1]));
     };
     const up = () => finish(true);
     const key = (ev: KeyboardEvent) => {
@@ -129,13 +143,25 @@
     if (path) await downloads.run(() => api.addTorrent({ kind: "file", path }));
   }
 
-  function clearFinished(rows: Row[]) {
-    downloads.selected = new Set(rows.map((r) => r.id));
+  function removeRows(rows: Row[]) {
+    downloads.selected = new Set(rows.flatMap(parts).map((r) => r.id));
     onremove();
   }
 </script>
 
 {#snippet card(row: Row)}
+  {@const set = sets.get(row.id)}
+  {#if set}
+    <SetCard {set} onremove={() => removeRows([row])} onselect={(mode) => downloads.selectMany(set.shown.map((r) => r.id), mode, order)} />
+    {@render opened(set)}
+  {:else if status === "failed"}
+    {@render problem(row)}
+  {:else}
+    {@render file(row)}
+  {/if}
+{/snippet}
+
+{#snippet file(row: Row)}
   <DownloadCard
     {row}
     onaction={(a) => onaction(row, a)}
@@ -143,17 +169,49 @@
   />
 {/snippet}
 
+{#snippet problem(row: Row)}
+  <ProblemCard {row} onaction={(a) => onaction(row, a)} onselect={(mode) => downloads.select(row.id, mode, order)} />
+{/snippet}
+
+<!-- The zips of an open set, under its card. -->
+{#snippet opened(set: ZipSet)}
+  {#if downloads.openSets.has(set.key)}
+    <li class="opened">
+      <ul aria-label={`The zips of ${set.name}`}>
+        {#each set.shown as p (p.id)}{#if status === "failed"}{@render problem(p)}{:else}{@render file(p)}{/if}{/each}
+      </ul>
+    </li>
+  {/if}
+{/snippet}
+
 {#snippet queued(row: Row, i: number)}
-  <DownloadCard
-    {row}
-    line={lineLabel(queueIds.indexOf(row.id))}
-    moves={movesFor(i)}
-    grip={(e) => startDrag(e, row.id)}
-    dragging={dragId === row.id}
-    dropEdge={dropAt === i ? "top" : dropAt === i + 1 && i === nextRows.length - 1 ? "bottom" : null}
-    onaction={(a) => act(row, a, i)}
-    onselect={(mode) => downloads.select(row.id, mode, order)}
-  />
+  {@const set = sets.get(row.id)}
+  {@const dropEdge = dropAt === i ? "top" : dropAt === i + 1 && i === nextRows.length - 1 ? "bottom" : null}
+  {#if set}
+    <SetCard
+      {set}
+      line={lines.get(row.id)}
+      moves={movesFor(i)}
+      grip={(e) => startDrag(e, row.id)}
+      dragging={dragId === row.id}
+      {dropEdge}
+      onmove={(a) => moved(row, a, i)}
+      onremove={() => removeRows([row])}
+      onselect={(mode) => downloads.selectMany(set.shown.map((r) => r.id), mode, order)}
+    />
+    {@render opened(set)}
+  {:else}
+    <DownloadCard
+      {row}
+      line={lines.get(row.id)}
+      moves={movesFor(i)}
+      grip={(e) => startDrag(e, row.id)}
+      dragging={dragId === row.id}
+      {dropEdge}
+      onaction={(a) => moved(row, a, i) || onaction(row, a)}
+      onselect={(mode) => downloads.select(row.id, mode, order)}
+    />
+  {/if}
 {/snippet}
 
 <div class="list" bind:this={listEl}>
@@ -186,7 +244,7 @@
   {:else if flat}
     <ul>
       {#each shown as row (row.id)}
-        {#if status === "failed"}<ProblemCard {row} onaction={(a) => onaction(row, a)} onselect={(mode) => downloads.select(row.id, mode, order)} />{:else}{@render card(row)}{/if}
+        {@render card(row)}
       {/each}
     </ul>
   {:else}
@@ -195,7 +253,7 @@
       <section aria-label={NAMES[g.key]}>
         <h2>
           <span>{NAMES[g.key]}</span>
-          <span class="n">{g.rows.length}</span>
+          <span class="n">{g.rows.flatMap(parts).length}</span>
           {#if left}<span class="n">· {left}</span>{/if}
           {#if g.key === "active"}
             <button class="link" onclick={() => downloads.run(api.pauseAll)}>Pause all</button>
@@ -204,7 +262,7 @@
               Sort by size{sizeDir === "asc" ? " ↑" : sizeDir === "desc" ? " ↓" : ""}
             </button>
           {:else if g.key === "done"}
-            <button class="link" onclick={() => clearFinished(g.rows)}>Clear</button>
+            <button class="link" onclick={() => removeRows(g.rows)}>Clear</button>
           {/if}
         </h2>
         <ul>
@@ -218,6 +276,12 @@
 </div>
 
 <style>
+  .opened {
+    list-style: none;
+  }
+  .opened ul {
+    margin-left: 34px;
+  }
   .list {
     flex: 1;
     min-height: 0;
