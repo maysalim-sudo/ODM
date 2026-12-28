@@ -250,7 +250,7 @@ fn unfinished_sets(all: &[DownloadRecord]) -> Vec<String> {
     let set = |r: &DownloadRecord| zipset::part_of(&r.filename).map(|(s, _)| s.to_string());
     let open: HashSet<String> = all
         .iter()
-        .filter(|r| r.state != DownloadState::Completed)
+        .filter(|r| !matches!(r.state, DownloadState::Completed | DownloadState::Cancelled))
         .filter_map(set)
         .collect();
     all.iter()

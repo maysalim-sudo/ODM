@@ -698,6 +698,9 @@ async fn history_keeps_a_zip_set_until_it_is_whole() {
         ("waits", zip("half", 2), DownloadState::Paused),
         ("whole1", zip("whole", 1), DownloadState::Completed),
         ("whole2", zip("whole", 2), DownloadState::Completed),
+        // Given up on: it doesn't hold the others in the list.
+        ("rest", zip("dropped", 1), DownloadState::Completed),
+        ("gone", zip("dropped", 2), DownloadState::Cancelled),
     ] {
         let mut r = DownloadRecord::new_file(id, "https://e.com/x", &name, &dir);
         r.state = state;
@@ -724,7 +727,7 @@ async fn history_keeps_a_zip_set_until_it_is_whole() {
             .map(|r| r.id)
             .collect();
         left.sort();
-        if left == ["part", "waits"] {
+        if left == ["gone", "part", "waits"] {
             break;
         }
         assert!(Instant::now() < deadline, "left: {left:?}");
