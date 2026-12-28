@@ -84,6 +84,8 @@ pub enum Outcome {
         staged: PathBuf,
         name: String,
     },
+    /// The rest of the file doesn't fit on its drive; nothing was written.
+    NoSpace,
     Stopped,
     Failed(OdmError),
 }
@@ -225,7 +227,7 @@ pub async fn pause_with_reason(env: &DownloadEnv, id: &str, reason: &str) {
 
 pub async fn run_download(env: &DownloadEnv, id: &str, cancel: CancellationToken) -> Outcome {
     match run_inner(env, id, &cancel).await {
-        Ok(placed) => placed.into(),
+        Ok(outcome) => outcome,
         Err(_) if cancel.is_cancelled() => Outcome::Stopped,
         Err(e) => Outcome::Failed(e),
     }
@@ -239,11 +241,22 @@ async fn load(env: &DownloadEnv, id: &str) -> Result<DownloadRecord, OdmError> {
         .ok_or_else(|| OdmError::new(ErrorKind::Other, "download not found"))
 }
 
+/// Whether `left` more bytes fit on the drive of `dir`. A drive that can't be read, or doesn't
+/// answer in time, doesn't hold the download back.
+async fn fits(env: &DownloadEnv, dir: &str, left: u64) -> bool {
+    let (disks, dir) = (env.disks.clone(), PathBuf::from(dir));
+    let drive = tokio::task::spawn_blocking(move || disks.drive_of(&dir));
+    match tokio::time::timeout(crate::space::DRIVE_TIMEOUT, drive).await {
+        Ok(Ok(Some(d))) => left <= d.free.saturating_sub(crate::space::RESERVE),
+        _ => true,
+    }
+}
+
 async fn run_inner(
     env: &DownloadEnv,
     id: &str,
     cancel: &CancellationToken,
-) -> Result<Placed, OdmError> {
+) -> Result<Outcome, OdmError> {
     let mut restarts: u32 = 0;
     loop {
         let mut rec = load(env, id).await?;
@@ -315,6 +328,15 @@ async fn run_inner(
                 .map_err(store_err)?;
         }
 
+        // A size learned just now, or room that went meanwhile: wait instead of filling the drive.
+        if let Some(size) = rec.size {
+            let written: u64 = chunks.iter().map(|c| c.written).sum();
+            if !fits(env, &rec.save_dir, size.saturating_sub(written)).await {
+                tracing::info!(%id, "not enough space; waiting");
+                return Ok(Outcome::NoSpace);
+            }
+        }
+
         transition(env, id, DownloadState::Downloading, None).await;
         std::fs::create_dir_all(&rec.save_dir).map_err(io_err)?;
         let part = part_path(&rec);
@@ -322,7 +344,7 @@ async fn run_inner(
 
         if rec.size == Some(0) {
             File::create(&part).map_err(io_err)?;
-            return finish(env, &rec, &part, cancel).await;
+            return finish(env, &rec, &part, cancel).await.map(Outcome::from);
         }
 
         let file = std::fs::OpenOptions::new()
@@ -358,7 +380,7 @@ async fn run_inner(
             .unwrap_or_else(|p| p.into_inner())
             .remove(id);
         match moved {
-            Ok(()) => return finish(env, &rec, &part, cancel).await,
+            Ok(()) => return finish(env, &rec, &part, cancel).await.map(Outcome::from),
             Err(e)
                 if restarts < env.config.max_attempts
                     && !cancel.is_cancelled()

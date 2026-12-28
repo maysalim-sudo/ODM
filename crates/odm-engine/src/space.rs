@@ -8,6 +8,8 @@ use std::path::{Path, PathBuf};
 
 /// ODM leaves this much free on every drive.
 pub const RESERVE: u64 = 500_000_000;
+/// A drive that doesn't answer within this doesn't hold a download up.
+pub const DRIVE_TIMEOUT: std::time::Duration = std::time::Duration::from_secs(2);
 
 #[derive(Debug, Clone, PartialEq)]
 pub struct Drive {

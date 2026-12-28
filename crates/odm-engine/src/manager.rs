@@ -16,7 +16,7 @@ use crate::download::{
 use crate::hls::run::{run_hls, temp_dir};
 use crate::schedule::{Clock, LocalNow, SystemClock};
 use crate::site::{run_site, temp_dir as site_temp_dir};
-use crate::space::{Disks, Need, SpaceReport};
+use crate::space::{Disks, Need, SpaceReport, DRIVE_TIMEOUT};
 use crate::torrent::run::run_torrent;
 use crate::torrent::{
     client_settings, file_records, store_metadata, stored_torrent, write_torrent, TorrentAdded,
@@ -27,9 +27,7 @@ use odm_store::{TorrentFileRecord, TorrentMetaRecord};
 use odm_torrent::{TorrentClient, TorrentError, TorrentMeta, TorrentSource};
 
 const SHUTDOWN_GRACE: Duration = Duration::from_secs(3);
-/// A drive that doesn't answer within this doesn't hold the queue up.
-const DRIVE_TIMEOUT: Duration = Duration::from_secs(2);
-/// How long such a drive is left alone before it is asked again.
+/// How long a drive that didn't answer in time is left alone before it is asked again.
 const DRIVE_RETRY: Duration = Duration::from_secs(60);
 const DAY_MS: i64 = 24 * 60 * 60 * 1000;
 
@@ -1370,6 +1368,10 @@ impl Manager {
                 transition(&self.env, &id, DownloadState::Cancelled, None).await;
             }
             (Some(Stop::Shutdown), _) => {
+                transition(&self.env, &id, DownloadState::Queued, None).await
+            }
+            // Held at the next pass, which counts the size it knows now.
+            (None, Outcome::NoSpace) => {
                 transition(&self.env, &id, DownloadState::Queued, None).await
             }
             (None, Outcome::Failed(e)) => {

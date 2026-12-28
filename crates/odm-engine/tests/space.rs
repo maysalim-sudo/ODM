@@ -218,3 +218,31 @@ async fn pausing_a_held_one_clears_the_report_at_once() {
     m.pause(&id).await.unwrap();
     assert_eq!(m.space().await.unwrap(), Default::default());
 }
+
+#[tokio::test(flavor = "multi_thread")]
+async fn a_size_learned_late_goes_back_to_waiting_without_looping() {
+    let d = tempfile::tempdir().unwrap();
+    let s = TestServer::start(2 * MB, Faults::default()).await;
+    let disks = FakeDisks::new(d.path(), MB);
+    let m = start(d.path(), disks.clone()).await;
+    // No size: it starts, asks the server and learns it doesn't fit.
+    let id = m.add(AddRequest::new(s.url("/file"))).await.unwrap();
+    let deadline = Instant::now() + Duration::from_secs(5);
+    while m.space().await.unwrap().held.is_empty() {
+        assert!(Instant::now() < deadline, "never held");
+        tokio::time::sleep(Duration::from_millis(20)).await;
+    }
+    let asked = s.requests.load(Ordering::SeqCst);
+    a_few_ticks().await;
+    assert_eq!(state(&m, &id).await, DownloadState::Queued);
+    assert_eq!(
+        s.requests.load(Ordering::SeqCst),
+        asked,
+        "it keeps retrying"
+    );
+    let c = d.path().join("c");
+    assert!(!c.exists() || std::fs::read_dir(c).unwrap().next().is_none());
+
+    disks.free.store(50 * MB, Ordering::SeqCst);
+    wait_for(&m, &id, DownloadState::Completed).await;
+}
