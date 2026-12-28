@@ -318,3 +318,18 @@ async fn a_target_that_does_not_help_changes_nothing() {
         assert_eq!(dir_of(&m, id).await, d.path().join("c"));
     }
 }
+
+#[tokio::test(flavor = "multi_thread")]
+async fn a_reservation_holds_a_download_until_it_is_released() {
+    let d = tempfile::tempdir().unwrap();
+    let s = TestServer::start(2 * MB, Faults::default()).await;
+    let m = start(d.path(), FakeDisks::new(d.path(), 3 * MB)).await;
+    let c = d.path().join("c");
+    m.reserve(Some((c.clone(), 2 * MB))).await.unwrap();
+    let id = m.add(sized(s.url("/file"), 2 * MB)).await.unwrap();
+    a_few_ticks().await;
+    assert_eq!(state(&m, &id).await, DownloadState::Queued);
+    assert_eq!(m.space().await.unwrap().held, std::slice::from_ref(&id));
+    m.reserve(None).await.unwrap();
+    wait_for(&m, &id, DownloadState::Completed).await;
+}

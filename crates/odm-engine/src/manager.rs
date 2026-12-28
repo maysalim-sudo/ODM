@@ -150,6 +150,7 @@ enum Cmd {
     AnswerExists(String, ExistsChoice, oneshot::Sender<Result<(), OdmError>>),
     SetDownloadLimit(String, Option<u64>, oneshot::Sender<Result<(), OdmError>>),
     Space(oneshot::Sender<SpaceReport>),
+    Reserve(Option<(PathBuf, u64)>),
     MoveWaiting(String, PathBuf, oneshot::Sender<Result<Moved, OdmError>>),
     Reorder(Vec<String>, oneshot::Sender<Result<(), OdmError>>),
     Tick,
@@ -193,6 +194,8 @@ struct Manager {
     polite_on: Arc<std::sync::atomic::AtomicBool>,
     /// Which waiting downloads don't fit on their drives, as last worked out.
     space: SpaceReport,
+    /// Space something else in ODM is about to fill (an extraction): its folder and what is left.
+    reserved: Option<(PathBuf, u64)>,
     /// Folders whose drive didn't answer in time, and when.
     silent: HashMap<PathBuf, std::time::Instant>,
 }
@@ -329,6 +332,7 @@ impl ManagerHandle {
             polite_on: Arc::new(std::sync::atomic::AtomicBool::new(false)),
             space: SpaceReport::default(),
             silent: HashMap::new(),
+            reserved: None,
         };
         manager.update_polite();
         tokio::spawn(crate::polite::run(
@@ -494,6 +498,11 @@ impl ManagerHandle {
         rx.await.map_err(|_| closed())
     }
 
+    /// Sets space aside for an extraction (`None` gives it back); the queue counts it as taken.
+    pub async fn reserve(&self, space: Option<(PathBuf, u64)>) -> Result<(), OdmError> {
+        self.send(Cmd::Reserve(space)).await
+    }
+
     /// Saves the queued downloads of the drive `key` (from [`ManagerHandle::space`]) in `dir`
     /// instead. Those that have already written something stay. Nothing changes on an error.
     pub async fn move_waiting(&self, key: String, dir: PathBuf) -> Result<Moved, OdmError> {
@@ -584,6 +593,7 @@ impl Manager {
                     | Cmd::Remove(..)
                     | Cmd::Reorder(..)
                     | Cmd::SetTarget(..)
+                    | Cmd::Reserve(None)
             );
             match cmd {
                 Cmd::Add(req, reply) => {
@@ -678,6 +688,7 @@ impl Manager {
                 Cmd::Space(reply) => {
                     let _ = reply.send(self.space.clone());
                 }
+                Cmd::Reserve(space) => self.reserved = space,
                 Cmd::MoveWaiting(key, dir, reply) => {
                     let r = self.move_waiting(&key, dir).await;
                     let _ = reply.send(r);
@@ -1704,6 +1715,7 @@ impl Manager {
             .chain(&waiting)
             .map(|r| PathBuf::from(&r.save_dir))
             .chain(also.map(Path::to_path_buf))
+            .chain(self.reserved.iter().map(|(d, _)| d.clone()))
             .collect();
         let drives = self.drives(dirs).await;
         let need = |r: &&DownloadRecord| {
@@ -1715,8 +1727,14 @@ impl Manager {
                 started: written > 0,
             }
         };
+        let reserved = self.reserved.as_ref().map(|(dir, left)| Need {
+            id: String::new(),
+            drive: drives.get(dir).cloned(),
+            left: Some(*left),
+            started: true,
+        });
         Ok((
-            running.iter().map(need).collect(),
+            running.iter().map(need).chain(reserved).collect(),
             waiting.iter().map(need).collect(),
             also.and_then(|d| drives.get(d).cloned()),
         ))
@@ -1756,7 +1774,11 @@ impl Manager {
             .iter()
             .filter(|n| on(n, key))
             .partition(|n| !n.started);
-        let stayed = stay.len() + running.iter().filter(|n| on(n, key)).count();
+        let stayed = stay.len()
+            + running
+                .iter()
+                .filter(|n| on(n, key) && !n.id.is_empty())
+                .count();
         let needed = sum(go.clone());
         let taken = sum(running
             .iter()

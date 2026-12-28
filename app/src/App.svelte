@@ -26,6 +26,7 @@
   import Tabs from "./components/Tabs.svelte";
   import * as api from "./lib/api";
   import { downloads } from "./lib/downloads.svelte";
+  import { extraction } from "./lib/extract.svelte";
   import { integration } from "./lib/integration.svelte";
   import { queueSchedule } from "./lib/queueSchedule.svelte";
   import { sectionFor, type SectionId } from "./lib/settingsPage";
@@ -64,6 +65,7 @@
     void downloads.init();
     void updates.init();
     void space.init();
+    void extraction.init();
     // First start: the guided setup. A settings read that fails just skips it.
     api
       .getSettings()

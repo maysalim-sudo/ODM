@@ -177,6 +177,182 @@ pub async fn move_waiting(
         .map_err(msg)
 }
 
+/// In the data folder while an extraction runs; names its temporary folder.
+pub const EXTRACT_MARKER: &str = "extracting.json";
+/// How often the window hears about an extraction.
+const EXTRACT_EVERY: std::time::Duration = std::time::Duration::from_millis(300);
+
+#[derive(serde::Serialize)]
+#[serde(tag = "status", rename_all = "snake_case")]
+pub enum ExtractStart {
+    Started,
+    NoSpace { needed: u64, free: u64 },
+}
+
+/// Extracts the zips `ids` of the set `key` into one new folder, in `parent` or next to the first
+/// zip. Progress and the end arrive as `ExtractProgress` and `ExtractDone`.
+#[tauri::command]
+pub async fn extract_start(
+    app: AppHandle,
+    state: State<'_, AppState>,
+    key: String,
+    ids: Vec<String>,
+    parent: Option<String>,
+) -> Res<ExtractStart> {
+    use odm_appcore::extract::{self, ExtractError};
+    let mut zips = Vec::new();
+    let mut set = None;
+    for id in &ids {
+        let (rec, _) = state
+            .manager
+            .get(id)
+            .await
+            .map_err(msg)?
+            .ok_or("One of the zips has left the list.")?;
+        let (name, part) =
+            odm_core::zipset::part_of(&rec.filename).ok_or("That isn't a set of zips.")?;
+        set.get_or_insert_with(|| odm_core::zipset::title(name).to_string());
+        zips.push((
+            part,
+            std::path::Path::new(&rec.save_dir).join(&rec.filename),
+        ));
+    }
+    zips.sort();
+    let zips: Vec<_> = zips.into_iter().map(|(_, p)| p).collect();
+    let title = set.ok_or("That isn't a set of zips.")?;
+    let parent = match parent {
+        Some(p) => std::path::PathBuf::from(p),
+        None => zips[0].parent().map(Into::into).unwrap_or_default(),
+    };
+
+    let cancel = tokio_util::sync::CancellationToken::new();
+    {
+        let mut running = state.extracting.lock().unwrap();
+        if running.is_some() {
+            return Err("ODM is already extracting another set.".into());
+        }
+        *running = Some(cancel.clone());
+    }
+    let done = |app: &AppHandle| *app.state::<AppState>().extracting.lock().unwrap() = None;
+    let text = |e: ExtractError| match e {
+        ExtractError::Cancelled => String::new(),
+        ExtractError::Message(m) => m,
+    };
+    let (look, at) = (zips.clone(), parent.clone());
+    let looked = tauri::async_runtime::spawn_blocking(move || {
+        extract::inspect(&look).map(|i| (i, odm_appcore::duplicates::free_space(&at)))
+    })
+    .await
+    .map_err(|e| e.to_string())
+    .and_then(|r| r.map_err(text));
+    let (found, free) = match looked {
+        Ok(r) => r,
+        Err(e) => {
+            done(&app);
+            return Err(e);
+        }
+    };
+    let room = free.map(|f| f.saturating_sub(odm_engine::space::RESERVE));
+    if let Some(free) = room.filter(|r| found.bytes > *r) {
+        done(&app);
+        return Ok(ExtractStart::NoSpace {
+            needed: found.bytes,
+            free,
+        });
+    }
+
+    let marker = state.paths.data_dir.join(EXTRACT_MARKER);
+    let manager = state.manager.clone();
+    let _ = manager.reserve(Some((parent.clone(), found.bytes))).await;
+    tauri::async_runtime::spawn(async move {
+        let (events, name, dir, keep) = (app.clone(), key.clone(), parent.clone(), manager.clone());
+        let result = tauri::async_runtime::spawn_blocking(move || {
+            let mut told = std::time::Instant::now();
+            extract::extract(
+                &zips,
+                &parent,
+                &title,
+                &marker,
+                &cancel,
+                &mut |done, total| {
+                    if told.elapsed() < EXTRACT_EVERY {
+                        return;
+                    }
+                    told = std::time::Instant::now();
+                    let ev = UiEvent::ExtractProgress {
+                        key: name.clone(),
+                        done,
+                        total,
+                    };
+                    let _ = events.emit(crate::EVENT, &ev);
+                    let (keep, dir) = (keep.clone(), dir.clone());
+                    tauri::async_runtime::spawn(async move {
+                        let _ = keep.reserve(Some((dir, total.saturating_sub(done)))).await;
+                    });
+                },
+            )
+        })
+        .await
+        .unwrap_or_else(|e| Err(ExtractError::Message(e.to_string())));
+        done(&app);
+        let mut ev = UiEvent::ExtractDone {
+            key: key.clone(),
+            folder: None,
+            files: 0,
+            links_skipped: 0,
+            error: None,
+        };
+        if let UiEvent::ExtractDone {
+            folder,
+            files,
+            links_skipped,
+            error,
+            ..
+        } = &mut ev
+        {
+            match result {
+                Ok(r) => {
+                    tracing::info!(files = r.files, "extracted a zip set");
+                    *folder = Some(r.dir.to_string_lossy().into_owned());
+                    (*files, *links_skipped) = (r.files, r.links_skipped);
+                    let state = app.state::<AppState>();
+                    state.extracted.lock().unwrap().insert(key, r.dir);
+                }
+                Err(ExtractError::Cancelled) => {}
+                Err(ExtractError::Message(m)) => {
+                    tracing::warn!("extraction failed: {m}");
+                    *error = Some(m);
+                }
+            }
+        }
+        if let Err(e) = app.emit(crate::EVENT, &ev) {
+            tracing::warn!("could not tell the window the extraction ended: {e}");
+        }
+        let _ = manager.reserve(None).await;
+    });
+    Ok(ExtractStart::Started)
+}
+
+#[tauri::command]
+pub fn extract_cancel(state: State<'_, AppState>) {
+    if let Some(c) = state.extracting.lock().unwrap().as_ref() {
+        c.cancel();
+    }
+}
+
+/// Opens the folder the set `key` was extracted into.
+#[tauri::command]
+pub fn open_extracted(app: AppHandle, state: State<'_, AppState>, key: String) -> Res<()> {
+    let dir = state.extracted.lock().unwrap().get(&key).cloned();
+    match dir.filter(|d| d.is_dir()) {
+        Some(d) => app
+            .opener()
+            .open_path(d.to_string_lossy(), None::<&str>)
+            .map_err(|e| e.to_string()),
+        None => Err("The folder isn't there any more.".into()),
+    }
+}
+
 /// Cancels the countdown "When the queue is done" started (sleep, shut down or quit).
 #[tauri::command]
 pub async fn cancel_after_queue(app: AppHandle, state: State<'_, AppState>) -> Res<()> {

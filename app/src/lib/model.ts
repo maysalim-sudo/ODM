@@ -128,6 +128,8 @@ export function applyEvent(rows: Map<string, Row>, ev: UiEvent): { rows: Map<str
     case "after_queue_done":
     case "shutdown_failed":
     case "space":
+    case "extract_progress":
+    case "extract_done":
       // Offers, confirmations and updates are not rows; their stores handle them.
       return { rows, resync: false };
   }

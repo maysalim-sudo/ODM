@@ -138,6 +138,8 @@ export interface SpaceReport {
   held: string[];
 }
 
+export type ExtractStart = { status: "started" } | { status: "no_space"; needed: number; free: number };
+
 /** What "Save on another drive" did. */
 export interface Moved {
   moved: number;
@@ -150,6 +152,8 @@ export type UiEvent =
   | { type: "progress_batch"; items: Progress[] }
   | { type: "resync" }
   | { type: "space"; report: SpaceReport }
+  | { type: "extract_progress"; key: string; done: number; total: number }
+  | { type: "extract_done"; key: string; folder: string | null; files: number; links_skipped: number; error: string | null }
   | { type: "reuse_offer"; offer: Offer }
   | { type: "confirm_download"; id: string }
   | { type: "torrent_metadata"; id: string }

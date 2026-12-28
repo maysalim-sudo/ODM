@@ -8,6 +8,7 @@ import type {
   Detail,
   Download,
   ExistsChoice,
+  ExtractStart,
   IntegrationStatus,
   Moved,
   NameCheck,
@@ -55,6 +56,10 @@ export const resumeAll = () => invoke<void>("resume_all");
 export const spaceStatus = () => invoke<SpaceReport>("space_status");
 /** Saves the waiting downloads of a drive in `dir` instead; those that have started stay. */
 export const moveWaiting = (drive: string, dir: string) => invoke<Moved>("move_waiting", { drive, dir });
+/** Extracts a finished zip set into one new folder; its progress and end arrive as events. */
+export const extractStart = (key: string, ids: string[], parent: string | null) => invoke<ExtractStart>("extract_start", { key, ids, parent });
+export const extractCancel = () => invoke<void>("extract_cancel");
+export const openExtracted = (key: string) => invoke<void>("open_extracted", { key });
 export const getSettings = () => invoke<Settings>("get_settings");
 export const saveSettings = (settings: Settings) => invoke<Settings>("save_settings", { settings });
 export const openFile = (id: string) => invoke<void>("open_file", { id });

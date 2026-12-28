@@ -193,6 +193,21 @@ pub enum UiEvent {
     Space {
         report: odm_engine::space::SpaceReport,
     },
+    /// Extracting the zip set `key`: bytes written so far, and in total.
+    ExtractProgress {
+        key: String,
+        done: u64,
+        total: u64,
+    },
+    /// The extraction of `key` ended: `folder` is its new folder, `error` what went wrong; it was
+    /// cancelled when both are null.
+    ExtractDone {
+        key: String,
+        folder: Option<String>,
+        files: u64,
+        links_skipped: u64,
+        error: Option<String>,
+    },
     /// The queue is done: `action` (sleep, shutdown or quit) happens in `seconds` unless the
     /// user cancels or a download starts.
     AfterQueuePending {

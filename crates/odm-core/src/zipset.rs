@@ -28,9 +28,16 @@ pub fn part_of(name: &str) -> Option<(&str, u32)> {
     Some((set, part.parse().ok()?))
 }
 
+/// What the user called a set: its name without Google's date and numbers.
+pub fn title(set: &str) -> &str {
+    let without = |s: &str| s.rfind('-').unwrap_or(s.len());
+    let rest = &set[..without(set)];
+    &rest[..without(rest)]
+}
+
 #[cfg(test)]
 mod tests {
-    use super::part_of;
+    use super::{part_of, title};
 
     #[test]
     fn reads_googles_names() {
@@ -42,6 +49,12 @@ mod tests {
             part_of("photos 02-20261228T142109Z-1-017.ZIP"),
             Some(("photos 02-20261228T142109Z-1", 17))
         );
+    }
+
+    #[test]
+    fn a_title_loses_googles_numbers() {
+        assert_eq!(title("drive-download-20261228T135938Z-1"), "drive-download");
+        assert_eq!(title("photos 02-20261228T142109Z-1"), "photos 02");
     }
 
     #[test]

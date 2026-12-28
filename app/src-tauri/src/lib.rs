@@ -50,6 +50,10 @@ pub struct AppState {
     pub pipe_running: AtomicBool,
     /// True while "Get video tools" is downloading, so it cannot start twice.
     pub tools_busy: AtomicBool,
+    /// Cancels the extraction that is running; one at a time.
+    pub extracting: Mutex<Option<CancellationToken>>,
+    /// The folders zip sets were extracted into since ODM started, by set.
+    pub extracted: Mutex<std::collections::HashMap<String, std::path::PathBuf>>,
     /// Prevent sleep and the "When the queue is done" action.
     pub power: Arc<Power<shell::ShellPower>>,
     /// Held while settings are saved and applied, so saves from the Settings page, the
@@ -163,6 +167,8 @@ pub fn run() {
                 contact: contact.clone(),
                 pipe_running: AtomicBool::new(false),
                 tools_busy: AtomicBool::new(false),
+                extracting: Mutex::new(None),
+                extracted: Mutex::default(),
                 power: power.clone(),
                 settings_save: tokio::sync::Mutex::new(()),
             });
@@ -240,6 +246,8 @@ pub fn run() {
                 odm_appcore::tools::update_ytdlp_if_stale(&tools_dir, &now).await;
             });
             let data_dir = app.state::<AppState>().paths.data_dir.clone();
+            let marker = data_dir.join(commands::EXTRACT_MARKER);
+            std::thread::spawn(move || odm_appcore::extract::clean_leftover(&marker));
             std::thread::spawn(move || match registration::current_paths(&data_dir) {
                 Ok((app_exe, host_exe)) => registration::ensure_registered(&host_exe, &app_exe),
                 Err(e) => tracing::warn!("browser integration: cannot find ODM's paths: {e}"),
@@ -287,6 +295,9 @@ pub fn run() {
             commands::reorder_queue,
             commands::space_status,
             commands::move_waiting,
+            commands::extract_start,
+            commands::extract_cancel,
+            commands::open_extracted,
             commands::resume_all,
             commands::get_settings,
             commands::save_settings,

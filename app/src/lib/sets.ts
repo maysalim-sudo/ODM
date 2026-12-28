@@ -129,7 +129,7 @@ export function missingText(s: ZipSet): string | null {
 
 /** Whether a set has something to say under its name. */
 export function hasNotes(s: ZipSet, sets: Iterable<ZipSet>, quiet: Set<string>): boolean {
-  return s.missing.length > 0 || (!quiet.has(s.key) && repeatText(s, sets) !== null);
+  return canExtract(s) || s.missing.length > 0 || (!quiet.has(s.key) && repeatText(s, sets) !== null);
 }
 
 export function canExtract(s: ZipSet): boolean {
