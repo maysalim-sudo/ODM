@@ -1,6 +1,6 @@
 # ODM: queue space check and zip sets
 
-**Status:** awaiting the user's review (2026-12-28).
+**Status:** approved by the user on 2026-12-28. Plan: `docs/superpowers/plans/2026-12-28-odm-space-and-zip-sets.md`.
 **Goal:** a big Google Drive download finishes without the user having to watch the disk, count parts or unzip 23 files by hand.
 
 ## Why
