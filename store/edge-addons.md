@@ -41,13 +41,14 @@ ODM sends downloads and videos from the browser to the ODM download manager inst
 
 ## Permission justifications
 
-Permissions in `extension/manifests/chromium.json`: `downloads`, `cookies`, `nativeMessaging`, `contextMenus`, `storage`, `webRequest`, and host permission `<all_urls>`.
+Permissions in `extension/manifests/chromium.json`: `downloads`, `cookies`, `nativeMessaging`, `contextMenus`, `storage`, `alarms`, `webRequest`, and host permission `<all_urls>`.
 
 - **downloads:** When the user starts a download in the browser, the extension offers it to ODM. Only if ODM accepts does it cancel the browser's own copy; otherwise the browser keeps it.
 - **cookies:** Reads the cookies for the download's own URL and passes them to ODM so downloads that need a login work. They go only to the ODM program on the same computer.
 - **nativeMessaging:** The extension's only channel to the outside. It talks to `com.odm.host`, a small program installed with the ODM desktop app, which passes messages to ODM over a local pipe. Nothing is sent to any server.
 - **contextMenus:** Adds the "Download with ODM" item for links and media.
 - **storage:** Remembers the last error to show in the popup, and per-site settings such as the video-detection switch.
+- **alarms:** Asks the ODM app once a minute whether the extension should reload itself after ODM was updated. This matters only for a copy loaded from ODM's own folder.
 - **webRequest:** Read-only. Watches response headers for video playlists (.m3u8, .mpd) and video files so the extension can list the videos a page plays. Nothing is blocked or modified.
 - **Host permissions (`<all_urls>`):** Needed because downloads and videos can be on any site. It lets the extension read the cookies for a download's URL, track the Alt key, and add a "Download with ODM" button on video elements and a list of detected videos, on any page.
 

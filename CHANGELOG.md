@@ -6,6 +6,22 @@ The top versioned section becomes the "What's new" text of an update, so write i
 
 ## [Unreleased]
 
+### Added
+
+- ODM checks that the whole queue fits on its drive. When it doesn't, a banner says how much is missing, with "Save on another drive". Downloads that don't fit wait for space instead of failing, and start by themselves once there is room.
+- The zips Google Drive splits a big download into are one row in the list, with their total progress. Open it to see each zip. ODM says when a part is missing, and when a second set may hold the same files.
+- Extract: once a set is complete, one click puts everything into one folder. Every file is checked, dates are kept, and the zips stay until you delete them.
+- Polite mode, off by default: ODM slows down while your other apps or devices need the connection, and speeds up when they're done. It can follow its own hours. Torrents aren't slowed yet.
+- "Update extension" in the browser connection window. An extension loaded from ODM's folder also reloads by itself when ODM is newer.
+
+### Changed
+
+- "Remove finished downloads" keeps a zip set in the list until all of it has finished.
+
+### Fixed
+
+- When the login behind a link expired, ODM could save the website's sign-in page as part of the file, or as the whole file. It now says the link expired and keeps what was already downloaded.
+
 ## [0.5.0] - 2026-11-16
 
 A new look: ODM has a new logo, a sunset with a download arrow in its reflection, and a new welcome screen. ODM also opens at its earlier size again. Update the ODM browser extension along with this version: it carries the new logo.

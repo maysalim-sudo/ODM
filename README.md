@@ -33,7 +33,9 @@ I built ODM because I couldn't find a free download manager I liked: the good on
 - **Torrents too.** Magnet links and .torrent files, with a choice of which files to get. ODM downloads; it doesn't keep seeding.
 - **In control.** A queue you can reorder, speed limits for everything or one download, schedules, and sleep or shut down when the queue is done.
 - **Safe updates.** Every update is signed and checked before it installs.
-- **Private.** Collects nothing about you. The only thing it contacts on its own is GitHub, to check for updates.
+- **Room to finish.** Checks that the whole queue fits on your drive before it fills up, and waits instead of failing.
+- **Google Drive's split zips, handled.** Twenty zips are one row, and one click puts them back together.
+- **Private.** Collects nothing about you. The only thing it contacts on its own is GitHub, to check for updates, and, only if you turn on Polite mode, three public servers to time your connection.
 
 | Detailed view | First start |
 | --- | --- |
@@ -54,6 +56,8 @@ From then on ODM keeps itself up to date. Update the app and the browser extensi
 - **Add a download:** press **Ctrl+V** anywhere to paste a link, or drop a link, a `.torrent` file or a magnet link on the window. ODM reads the link and asks only for what it needs; the rest is under **More options**. It warns when the link is already in your list, suggests a free name when the file name is taken, and offers your recent folders under **Save to**. Choosing **Later** shows the file's size, warns when the drive is too full, and says when the link expires.
 - **The list** groups downloads into Needs you, Downloading, Up next and Finished, and each one has its own buttons. The view switch shows the detailed table instead.
 - **Many downloads at once:** select them (Ctrl+A selects all) and use the action bar above the list (Resume, Pause, Stop, and the Queue, Low, Speed and More menus), or right-click. **Low** puts a download last in line and slows it down.
+- **Not enough space:** when the queue won't fit, ODM says how much is missing. **Save on another drive** moves what hasn't started; the rest waits and goes on once there is room.
+- **Google Drive's zips:** a folder that Google splits into many zips is one row. Click the arrow to see each zip. When all are done, **Extract** puts everything into one folder and then offers to delete the zips.
 - **What downloads next:** drag rows in Up next, use Move to top, Move up and Move down, or press **Alt+Up** and **Alt+Down**.
 - **Details:** click a download to see it in the panel under the list, with tabs for Info, Speed, Parts, and Files and peers for torrents. Double-click a finished download to open it.
 - **Videos:** on YouTube, hover a thumbnail and click the ↓ to save it as video or MP3 without opening it. On other pages, use the button over a video, the page's video list or the extension's popup. MP3s go to your Music folder and need FFmpeg from the video tools.
@@ -137,7 +141,7 @@ No. ODM is a downloader: a torrent stops sharing once its files are complete.
 In `%APPDATA%\ODM\` on Windows: the download list, settings and logs. Set `ODM_DATA_DIR` to use another folder.
 
 **What does it send, and to whom?**<br>
-Nothing about you. It checks GitHub for updates, which you can turn off in Settings. See [store/PRIVACY.md](store/PRIVACY.md).
+Nothing about you. It checks GitHub for updates, which you can turn off in Settings. Polite mode, off by default, times connections to 1.1.1.1, 8.8.8.8 and 9.9.9.9 to see how busy your line is; it sends them nothing. See [store/PRIVACY.md](store/PRIVACY.md).
 
 Only download what you have the right to, and respect each site's terms.
 

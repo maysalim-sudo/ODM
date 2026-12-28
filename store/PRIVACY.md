@@ -36,6 +36,10 @@ ODM connects to the servers hosting the files you choose to download, as any dow
 
 ODM checks for a new version 10 seconds after it starts and then every 6 hours, by fetching a small file (`latest.json`) from ODM's GitHub releases. When you choose to update, it downloads the installer from the same place. GitHub sees these requests like any other download; ODM sends nothing about you or your downloads with them. You can turn the automatic checks off in Settings → Updates.
 
+## Polite mode
+
+Polite mode is off by default. While it is on and something is downloading, ODM opens a connection to 1.1.1.1 (Cloudflare), 8.8.8.8 (Google) or 9.9.9.9 (Quad9) about twice a second and measures how long that takes, to see how busy your line is. It sends no data over these connections; those services see your IP address, as with any connection.
+
 ## Optional video tools
 
 If you click to install the optional video tools, ODM downloads yt-dlp, FFmpeg (FFmpeg-Builds) and Deno from their GitHub releases. This happens only when you click, and GitHub sees that request like any other download.
