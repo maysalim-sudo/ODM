@@ -3,6 +3,7 @@
   import { formatBytes, formatDate, formatEta, formatSpeed } from "../lib/format";
   import { progressPct, rowStatus, type SortKey } from "../lib/model";
   import { queueSchedule } from "../lib/queueSchedule.svelte";
+  import { space } from "../lib/space.svelte";
   import ProgressBar from "./ProgressBar.svelte";
 
   let { onopen }: { onopen: (id: string) => void } = $props();
@@ -75,8 +76,8 @@
             </td>
             <td class="num c-speed">{row.state === "downloading" ? formatSpeed(row.speed_bps) : "—"}</td>
             <td class="num c-eta">{row.state === "downloading" ? formatEta(row.eta_s) : "—"}</td>
-            <td class="status" class:bad={row.state === "failed"} title={row.error_message ?? rowStatus(row, downloads.confirms.includes(row.id), queueSchedule.wait)}>
-              {rowStatus(row, downloads.confirms.includes(row.id), queueSchedule.wait)}
+            <td class="status" class:bad={row.state === "failed"} title={row.error_message ?? rowStatus(row, downloads.confirms.includes(row.id), space.wait(row) ?? queueSchedule.wait)}>
+              {rowStatus(row, downloads.confirms.includes(row.id), space.wait(row) ?? queueSchedule.wait)}
             </td>
             <td class="num added c-added">{formatDate(row.created_at)}</td>
           </tr>

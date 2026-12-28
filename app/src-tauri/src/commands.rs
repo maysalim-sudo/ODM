@@ -157,6 +157,26 @@ pub async fn reorder_queue(state: State<'_, AppState>, ids: Vec<String>) -> Res<
     api::reorder_queue(&state.manager, ids).await
 }
 
+/// Which waiting downloads don't fit on their drives.
+#[tauri::command]
+pub async fn space_status(state: State<'_, AppState>) -> Res<odm_engine::space::SpaceReport> {
+    state.manager.space().await.map_err(msg)
+}
+
+/// Saves the waiting downloads of `drive` (its key in the space report) in `dir` instead.
+#[tauri::command]
+pub async fn move_waiting(
+    state: State<'_, AppState>,
+    drive: String,
+    dir: String,
+) -> Res<odm_engine::space::Moved> {
+    state
+        .manager
+        .move_waiting(drive, dir.into())
+        .await
+        .map_err(msg)
+}
+
 /// Cancels the countdown "When the queue is done" started (sleep, shut down or quit).
 #[tauri::command]
 pub async fn cancel_after_queue(app: AppHandle, state: State<'_, AppState>) -> Res<()> {

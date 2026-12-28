@@ -110,7 +110,7 @@ async fn one_that_does_not_fit_waits_and_starts_once_there_is_room() {
     a_few_ticks().await;
     assert_eq!(state(&m, &id).await, DownloadState::Queued);
     let r = m.space().await.unwrap();
-    assert_eq!(r.held, [id.clone()]);
+    assert_eq!(r.held, std::slice::from_ref(&id));
     assert_eq!(
         (r.drives[0].label.as_str(), r.drives[0].missing),
         ("C:", MB)
@@ -119,7 +119,7 @@ async fn one_that_does_not_fit_waits_and_starts_once_there_is_room() {
     let mut events = 0;
     while let Ok(e) = rx.try_recv() {
         if let EngineEvent::Space { report } = e {
-            assert_eq!(report.held, [id.clone()]);
+            assert_eq!(report.held, std::slice::from_ref(&id));
             events += 1;
         }
     }
@@ -214,7 +214,7 @@ async fn pausing_a_held_one_clears_the_report_at_once() {
         .await
         .unwrap();
     let id = m.add(sized(s.url("/file"), 2 * MB)).await.unwrap();
-    assert_eq!(m.space().await.unwrap().held, [id.clone()]);
+    assert_eq!(m.space().await.unwrap().held, std::slice::from_ref(&id));
     m.pause(&id).await.unwrap();
     assert_eq!(m.space().await.unwrap(), Default::default());
 }
@@ -245,4 +245,76 @@ async fn a_size_learned_late_goes_back_to_waiting_without_looping() {
 
     disks.free.store(50 * MB, Ordering::SeqCst);
     wait_for(&m, &id, DownloadState::Completed).await;
+}
+
+/// Three held on "c": one partly downloaded before, two not started.
+async fn three_waiting(m: &ManagerHandle, s: &TestServer) -> Vec<String> {
+    let mut ids = Vec::new();
+    for _ in 0..3 {
+        ids.push(m.add(sized(s.url("/file"), 2 * MB)).await.unwrap());
+    }
+    let chunk = odm_store::ChunkRecord {
+        idx: 0,
+        start: 0,
+        end: Some(2 * MB - 1),
+        written: 10,
+    };
+    m.store()
+        .replace_chunks(&ids[0], vec![chunk])
+        .await
+        .unwrap();
+    ids
+}
+
+async fn dir_of(m: &ManagerHandle, id: &str) -> std::path::PathBuf {
+    let r = m.store().get_download(id).await.unwrap().unwrap();
+    r.save_dir.into()
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn moves_only_what_has_not_started() {
+    let d = tempfile::tempdir().unwrap();
+    let s = TestServer::start(2 * MB, Faults::default()).await;
+    let m = start(d.path(), FakeDisks::new(d.path(), 1)).await;
+    let ids = three_waiting(&m, &s).await;
+    let to = d.path().join("d").join("zips");
+    let moved = m.move_waiting("c".into(), to.clone()).await.unwrap();
+    assert_eq!((moved.moved, moved.stayed), (2, 1));
+    assert_eq!(dir_of(&m, &ids[0]).await, d.path().join("c"));
+    for id in &ids[1..] {
+        wait_for(&m, id, DownloadState::Completed).await;
+        assert_eq!(dir_of(&m, id).await, to);
+    }
+    assert_eq!(m.space().await.unwrap().held, [ids[0].clone()]);
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn a_target_that_does_not_help_changes_nothing() {
+    let d = tempfile::tempdir().unwrap();
+    let s = TestServer::start(2 * MB, Faults::default()).await;
+    let m = start(d.path(), FakeDisks::new(d.path(), 1)).await;
+    let ids = three_waiting(&m, &s).await;
+    let same = m
+        .move_waiting("c".into(), d.path().join("c").join("other"))
+        .await
+        .unwrap_err();
+    assert_eq!(
+        same.message,
+        "That folder is on the same drive. Choose another drive."
+    );
+    // "d" has 100 MB; a third download takes most of the need beyond it.
+    let big = m.add(sized(s.url("/file"), 500 * MB)).await.unwrap();
+    let full = m
+        .move_waiting("c".into(), d.path().join("d"))
+        .await
+        .unwrap_err();
+    assert!(
+        full.message.starts_with("That drive is too full as well: ")
+            && full.message.ends_with(" free."),
+        "{}",
+        full.message
+    );
+    for id in ids.iter().chain([&big]) {
+        assert_eq!(dir_of(&m, id).await, d.path().join("c"));
+    }
 }

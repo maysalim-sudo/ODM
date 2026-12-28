@@ -634,6 +634,25 @@ async fn add_with_a_speed_limit_and_change_it() {
 
 #[test]
 fn behaviour_event_json_shapes_are_pinned() {
+    let json = serde_json::to_string(&UiEvent::Space {
+        report: odm_engine::space::SpaceReport {
+            drives: vec![odm_engine::space::Shortage {
+                key: "c:".into(),
+                label: "C:".into(),
+                waiting: 3,
+                free: 1,
+                missing: 2,
+                unknown: 0,
+                held: vec!["a".into()],
+            }],
+            held: vec!["a".into()],
+        },
+    })
+    .unwrap();
+    assert_eq!(
+        json,
+        r#"{"type":"space","report":{"drives":[{"key":"c:","label":"C:","waiting":3,"free":1,"missing":2,"unknown":0,"held":["a"]}],"held":["a"]}}"#
+    );
     let json = serde_json::to_string(&UiEvent::ExistsPrompt {
         id: "a".into(),
         name: "f.zip".into(),

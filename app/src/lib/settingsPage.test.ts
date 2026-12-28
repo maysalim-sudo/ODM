@@ -423,7 +423,7 @@ describe("page source", () => {
     expect(add).toContain("start_now: true");
     expect(add).toMatch(/waits = \$derived\(addsPaused \|\| queueSchedule\.wait !== null\)/);
     const table = (await import("../components/DownloadTable.svelte?raw")).default;
-    expect(table).toContain("rowStatus(row, downloads.confirms.includes(row.id), queueSchedule.wait)");
+    expect(table).toContain("rowStatus(row, downloads.confirms.includes(row.id), space.wait(row) ?? queueSchedule.wait)");
   });
   it("the file-exists prompt and the after-queue countdown use the shared Modal, with the plain choices", async () => {
     const exists = (await import("../components/ExistsDialog.svelte?raw")).default;

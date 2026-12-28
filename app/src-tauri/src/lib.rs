@@ -285,6 +285,8 @@ pub fn run() {
             commands::remove,
             commands::pause_all,
             commands::reorder_queue,
+            commands::space_status,
+            commands::move_waiting,
             commands::resume_all,
             commands::get_settings,
             commands::save_settings,

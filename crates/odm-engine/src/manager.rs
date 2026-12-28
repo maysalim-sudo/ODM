@@ -16,7 +16,7 @@ use crate::download::{
 use crate::hls::run::{run_hls, temp_dir};
 use crate::schedule::{Clock, LocalNow, SystemClock};
 use crate::site::{run_site, temp_dir as site_temp_dir};
-use crate::space::{Disks, Need, SpaceReport, DRIVE_TIMEOUT};
+use crate::space::{gb, Disks, Drive, Moved, Need, SpaceReport, DRIVE_TIMEOUT, RESERVE};
 use crate::torrent::run::run_torrent;
 use crate::torrent::{
     client_settings, file_records, store_metadata, stored_torrent, write_torrent, TorrentAdded,
@@ -150,6 +150,7 @@ enum Cmd {
     AnswerExists(String, ExistsChoice, oneshot::Sender<Result<(), OdmError>>),
     SetDownloadLimit(String, Option<u64>, oneshot::Sender<Result<(), OdmError>>),
     Space(oneshot::Sender<SpaceReport>),
+    MoveWaiting(String, PathBuf, oneshot::Sender<Result<Moved, OdmError>>),
     Reorder(Vec<String>, oneshot::Sender<Result<(), OdmError>>),
     Tick,
     Shutdown(oneshot::Sender<()>),
@@ -478,6 +479,14 @@ impl ManagerHandle {
         rx.await.map_err(|_| closed())
     }
 
+    /// Saves the queued downloads of the drive `key` (from [`ManagerHandle::space`]) in `dir`
+    /// instead. Those that have already written something stay. Nothing changes on an error.
+    pub async fn move_waiting(&self, key: String, dir: PathBuf) -> Result<Moved, OdmError> {
+        let (tx, rx) = oneshot::channel();
+        self.send(Cmd::MoveWaiting(key, dir, tx)).await?;
+        rx.await.map_err(|_| closed())?
+    }
+
     pub async fn list(&self) -> Result<Vec<(DownloadRecord, u64)>, OdmError> {
         self.store.list_with_bytes().await.map_err(store_err)
     }
@@ -653,6 +662,10 @@ impl Manager {
                 }
                 Cmd::Space(reply) => {
                     let _ = reply.send(self.space.clone());
+                }
+                Cmd::MoveWaiting(key, dir, reply) => {
+                    let r = self.move_waiting(&key, dir).await;
+                    let _ = reply.send(r);
                 }
                 Cmd::Finished(id, outcome) => self.finished(id, outcome).await,
                 Cmd::AnswerExists(id, choice, reply) => {
@@ -1642,17 +1655,18 @@ impl Manager {
         }
     }
 
-    /// Works out which queued downloads fit, and says so when that changed.
-    async fn update_space(&mut self) {
-        let queued = self.env.store.list_by_state(DownloadState::Queued).await;
-        let all = self.env.store.list_with_bytes().await;
-        let (queued, all) = match (queued, all) {
-            (Ok(q), Ok(a)) => (q, a),
-            (Err(e), _) | (_, Err(e)) => {
-                tracing::error!("space: {e}");
-                return;
-            }
-        };
+    /// The running and the queued downloads (in queue order), each with its drive and what it
+    /// still has to write. `also` is one more folder to look up.
+    async fn needs(
+        &mut self,
+        also: Option<&Path>,
+    ) -> Result<(Vec<Need>, Vec<Need>, Option<Drive>), OdmError> {
+        let store = &self.env.store;
+        let queued = store
+            .list_by_state(DownloadState::Queued)
+            .await
+            .map_err(store_err)?;
+        let all = store.list_with_bytes().await.map_err(store_err)?;
         let bytes: HashMap<&str, u64> = all.iter().map(|(r, b)| (r.id.as_str(), *b)).collect();
         let running: Vec<&DownloadRecord> = all
             .iter()
@@ -1667,28 +1681,95 @@ impl Manager {
             .iter()
             .chain(&waiting)
             .map(|r| PathBuf::from(&r.save_dir))
+            .chain(also.map(Path::to_path_buf))
             .collect();
         let drives = self.drives(dirs).await;
-        let need = |r: &&DownloadRecord| Need {
-            id: r.id.clone(),
-            drive: drives.get(Path::new(&r.save_dir)).cloned(),
-            left: r
-                .size
-                .map(|s| s.saturating_sub(bytes.get(r.id.as_str()).copied().unwrap_or(0))),
+        let need = |r: &&DownloadRecord| {
+            let written = bytes.get(r.id.as_str()).copied().unwrap_or(0);
+            Need {
+                id: r.id.clone(),
+                drive: drives.get(Path::new(&r.save_dir)).cloned(),
+                left: r.size.map(|s| s.saturating_sub(written)),
+                started: written > 0,
+            }
         };
-        let report = crate::space::plan(
-            &running.iter().map(need).collect::<Vec<_>>(),
-            &waiting.iter().map(need).collect::<Vec<_>>(),
-        );
+        Ok((
+            running.iter().map(need).collect(),
+            waiting.iter().map(need).collect(),
+            also.and_then(|d| drives.get(d).cloned()),
+        ))
+    }
+
+    /// Works out which queued downloads fit, and says so when that changed.
+    async fn update_space(&mut self) {
+        let report = match self.needs(None).await {
+            Ok((running, waiting, _)) => crate::space::plan(&running, &waiting),
+            Err(e) => {
+                tracing::error!("space: {e}");
+                return;
+            }
+        };
         if report != self.space {
             self.space = report.clone();
             let _ = self.env.events.send(EngineEvent::Space { report });
         }
     }
 
+    async fn move_waiting(&mut self, key: &str, dir: PathBuf) -> Result<Moved, OdmError> {
+        let refuse = |m: String| Err(OdmError::new(ErrorKind::Other, m));
+        let (running, waiting, target) = self.needs(Some(&dir)).await?;
+        let Some(target) = target else {
+            return refuse("ODM can't read that drive. Choose another folder.".into());
+        };
+        if target.key == key {
+            return refuse("That folder is on the same drive. Choose another drive.".into());
+        }
+        let on = |n: &&Need, k: &str| n.drive.as_ref().is_some_and(|d| d.key == k);
+        let sum = |ns: Vec<&Need>| {
+            ns.iter()
+                .filter_map(|n| n.left)
+                .fold(0, u64::saturating_add)
+        };
+        let (go, stay): (Vec<&Need>, Vec<&Need>) = waiting
+            .iter()
+            .filter(|n| on(n, key))
+            .partition(|n| !n.started);
+        let stayed = stay.len() + running.iter().filter(|n| on(n, key)).count();
+        let needed = sum(go.clone());
+        let taken = sum(running
+            .iter()
+            .chain(&waiting)
+            .filter(|n| on(n, &target.key))
+            .collect());
+        let room = target.free.saturating_sub(RESERVE).saturating_sub(taken);
+        if needed > room {
+            return refuse(format!(
+                "That drive is too full as well: {} needed, {} free.",
+                gb(needed),
+                gb(room)
+            ));
+        }
+        let to = dir.to_string_lossy().into_owned();
+        for n in &go {
+            self.env
+                .store
+                .set_target(&n.id, None, Some(to.clone()))
+                .await
+                .map_err(store_err)?;
+            // The same state again: the list reloads the row, with its new folder.
+            transition(&self.env, &n.id, DownloadState::Queued, None).await;
+        }
+        let moved = Moved {
+            moved: go.len() as u32,
+            stayed: stayed as u32,
+        };
+        self.schedule().await;
+        Ok(moved)
+    }
+
     /// The drive of each folder. One that doesn't answer in time is left out, and left alone
     /// for a while.
-    async fn drives(&mut self, dirs: HashSet<PathBuf>) -> HashMap<PathBuf, crate::space::Drive> {
+    async fn drives(&mut self, dirs: HashSet<PathBuf>) -> HashMap<PathBuf, Drive> {
         self.silent.retain(|_, at| at.elapsed() < DRIVE_RETRY);
         let asked: Vec<_> = dirs
             .into_iter()

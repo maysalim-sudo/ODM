@@ -20,6 +20,7 @@
   import Header from "./components/Header.svelte";
   import ActionBar from "./components/ActionBar.svelte";
   import PopMenu from "./components/PopMenu.svelte";
+  import SpaceBanner from "./components/SpaceBanner.svelte";
   import SpeedDialog from "./components/SpeedDialog.svelte";
   import StatusBar from "./components/StatusBar.svelte";
   import Tabs from "./components/Tabs.svelte";
@@ -35,6 +36,7 @@
   import { LOW_KBPS, againArgs, contextMenu, moveManyInQueue, targets, type SelAction } from "./lib/selection";
   import type { ListView } from "./lib/types";
   import { speedHistory } from "./lib/speedHistory.svelte";
+  import { space } from "./lib/space.svelte";
   import { updates } from "./lib/updates.svelte";
 
   let addPanel = $state<AddPanel>();
@@ -61,6 +63,7 @@
   onMount(() => {
     void downloads.init();
     void updates.init();
+    void space.init();
     // First start: the guided setup. A settings read that fails just skips it.
     api
       .getSettings()
@@ -322,6 +325,7 @@
       <button onclick={() => (downloads.error = null)}>Dismiss</button>
     </div>
   {/if}
+  <SpaceBanner />
   <Tabs view={listView} onview={(v) => void setListView(v)} />
   <ActionBar onaction={selAction} />
   <div class="body">

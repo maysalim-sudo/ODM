@@ -49,7 +49,7 @@ export const FIX_LABELS: Record<ProblemFix, string> = {
 const GIB = 1024 ** 3;
 
 /** One decimal from a gigabyte up to a terabyte, so "3.7 GB of 5.9 GB" stays short. */
-function shortBytes(n: number): string {
+export function shortBytes(n: number): string {
   return n >= GIB && n < GIB * 1024 ? `${(n / GIB).toFixed(1)} GB` : formatBytes(n);
 }
 

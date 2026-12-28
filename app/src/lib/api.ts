@@ -9,9 +9,11 @@ import type {
   Download,
   ExistsChoice,
   IntegrationStatus,
+  Moved,
   NameCheck,
   Offer,
   Settings,
+  SpaceReport,
   StoreLinks,
   Suggestion,
   ToolsStatus,
@@ -49,6 +51,10 @@ export const remove = (ids: string[], deleteFile: boolean) => invoke<void>("remo
 export const pauseAll = () => invoke<void>("pause_all");
 export const reorderQueue = (ids: string[]) => invoke<void>("reorder_queue", { ids });
 export const resumeAll = () => invoke<void>("resume_all");
+/** Which waiting downloads don't fit on their drives. */
+export const spaceStatus = () => invoke<SpaceReport>("space_status");
+/** Saves the waiting downloads of a drive in `dir` instead; those that have started stay. */
+export const moveWaiting = (drive: string, dir: string) => invoke<Moved>("move_waiting", { drive, dir });
 export const getSettings = () => invoke<Settings>("get_settings");
 export const saveSettings = (settings: Settings) => invoke<Settings>("save_settings", { settings });
 export const openFile = (id: string) => invoke<void>("open_file", { id });

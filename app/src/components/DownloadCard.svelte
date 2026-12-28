@@ -4,6 +4,7 @@
   import { ACTION_LABELS, FIX_LABELS, rowActions, rowSummary, type RowAction } from "../lib/home";
   import { isActive, problemInfo, progressPct, type Row } from "../lib/model";
   import { queueSchedule } from "../lib/queueSchedule.svelte";
+  import { space } from "../lib/space.svelte";
   import Icon from "./Icon.svelte";
   import ProgressBar from "./ProgressBar.svelte";
   import RowMenu from "./RowMenu.svelte";
@@ -46,7 +47,7 @@
   const actions = $derived(rowActions(row, closed, waiting));
   const failed = $derived(row.state === "failed");
   const running = $derived(isActive(row.state));
-  const summary = $derived(rowSummary(row, waiting, queueSchedule.wait, line));
+  const summary = $derived(rowSummary(row, waiting, space.wait(row) ?? queueSchedule.wait, line));
   const showBar = $derived(running || (row.bytes > 0 && !failed && row.state !== "completed" && row.state !== "cancelled"));
   const pct = $derived(row.segments || row.size ? progressPct(row) : null);
   const iconOnly = (a: RowAction) => a === "pause" || a === "open-folder";

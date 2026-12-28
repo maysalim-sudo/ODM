@@ -2,6 +2,7 @@
   import * as api from "../lib/api";
   import { downloads } from "../lib/downloads.svelte";
   import { queueSchedule } from "../lib/queueSchedule.svelte";
+  import { space } from "../lib/space.svelte";
   import { formatBytes, formatEta, formatSpeed, joinPath } from "../lib/format";
   import { PANEL_MIN, chartPoints, clampHeight, combined, panelSubject, sumSeries } from "../lib/details";
   import { ACTION_LABELS, FIX_LABELS, rowActions, type RowAction } from "../lib/home";
@@ -292,7 +293,7 @@
                 <p>{problem.body}</p>
               </div>
             {:else}
-              <p class="status">{rowStatus(row, waiting, queueSchedule.wait)}</p>
+              <p class="status">{rowStatus(row, waiting, space.wait(row) ?? queueSchedule.wait)}</p>
             {/if}
             {#if expiry}
               <p class="status">{expiry}</p>

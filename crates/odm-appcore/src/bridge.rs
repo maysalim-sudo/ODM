@@ -52,6 +52,7 @@ pub async fn pump<L, Fut, F>(
                     emit(UiEvent::Removed { id });
                 }
                 Ok(EngineEvent::ExistsPrompt { id, name }) => emit(UiEvent::ExistsPrompt { id, name }),
+                Ok(EngineEvent::Space { report }) => emit(UiEvent::Space { report }),
                 // The name and size changed with the file list.
                 Ok(EngineEvent::TorrentMetadata { id }) => {
                     if let Some(download) = lookup(id.clone()).await {

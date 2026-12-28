@@ -127,6 +127,7 @@ export function applyEvent(rows: Map<string, Row>, ev: UiEvent): { rows: Map<str
     case "after_queue_cancelled":
     case "after_queue_done":
     case "shutdown_failed":
+    case "space":
       // Offers, confirmations and updates are not rows; their stores handle them.
       return { rows, resync: false };
   }

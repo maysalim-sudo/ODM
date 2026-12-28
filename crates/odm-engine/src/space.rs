@@ -35,6 +35,8 @@ pub struct Need {
     pub id: String,
     pub drive: Option<Drive>,
     pub left: Option<u64>,
+    /// Some of it is on the drive already.
+    pub started: bool,
 }
 
 /// A drive that is too full for the queue.
@@ -48,14 +50,29 @@ pub struct Shortage {
     pub missing: u64,
     /// Waiting downloads whose size isn't known.
     pub unknown: u32,
+    /// The downloads that don't fit on it, by id.
+    pub held: Vec<String>,
 }
 
 #[derive(Debug, Clone, Default, PartialEq, Serialize)]
 pub struct SpaceReport {
     /// The shortest drive first.
     pub drives: Vec<Shortage>,
-    /// Waiting downloads that don't fit, by id.
+    /// Waiting downloads that don't fit on any of them, by id, in queue order.
     pub held: Vec<String>,
+}
+
+/// What "Save on another drive" did.
+#[derive(Debug, Clone, Copy, PartialEq, Serialize)]
+pub struct Moved {
+    pub moved: u32,
+    /// Already started, so they stay where they are.
+    pub stayed: u32,
+}
+
+/// "34.0 GB", counted in 1024s as the list does.
+pub(crate) fn gb(bytes: u64) -> String {
+    format!("{:.1} GB", bytes as f64 / (1u64 << 30) as f64)
 }
 
 struct Budget {
@@ -67,7 +84,7 @@ struct Budget {
     rest: u64,
     waiting: u64,
     unknown: u32,
-    short: bool,
+    held: Vec<String>,
 }
 
 /// Walks the waiting downloads in queue order and holds those that don't fit next to what is
@@ -86,7 +103,7 @@ pub fn plan(running: &[Need], waiting: &[Need]) -> SpaceReport {
             rest: 0,
             waiting: 0,
             unknown: 0,
-            short: false,
+            held: Vec::new(),
         });
     }
     for n in running {
@@ -117,13 +134,13 @@ pub fn plan(running: &[Need], waiting: &[Need]) -> SpaceReport {
         if left <= b.rest {
             b.rest -= left;
         } else {
-            b.short = true;
+            b.held.push(n.id.clone());
             held.push(n.id.clone());
         }
     }
     let mut short: Vec<Shortage> = drives
         .into_values()
-        .filter(|b| b.short)
+        .filter(|b| !b.held.is_empty())
         .map(|b| Shortage {
             key: b.drive.key,
             label: b.drive.label,
@@ -131,6 +148,7 @@ pub fn plan(running: &[Need], waiting: &[Need]) -> SpaceReport {
             free: b.drive.free,
             missing: b.waiting.saturating_sub(b.room),
             unknown: b.unknown,
+            held: b.held,
         })
         .collect();
     short.sort_by_key(|s| std::cmp::Reverse(s.missing));
@@ -251,6 +269,7 @@ mod tests {
             id: id.into(),
             drive,
             left,
+            started: false,
         }
     }
 
@@ -301,6 +320,7 @@ mod tests {
         assert_eq!(r.held, ["c1", "e1"]);
         let labels: Vec<_> = r.drives.iter().map(|d| d.label.as_str()).collect();
         assert_eq!(labels, ["E:", "C:"]);
+        assert_eq!(r.drives[0].held, ["e1"]);
     }
 
     #[test]

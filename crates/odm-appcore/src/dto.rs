@@ -189,6 +189,10 @@ pub enum UiEvent {
         id: String,
         name: String,
     },
+    /// Which waiting downloads don't fit on their drives.
+    Space {
+        report: odm_engine::space::SpaceReport,
+    },
     /// The queue is done: `action` (sleep, shutdown or quit) happens in `seconds` unless the
     /// user cancels or a download starts.
     AfterQueuePending {

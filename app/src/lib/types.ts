@@ -119,11 +119,37 @@ export interface Offer {
   filename: string;
 }
 
+/** A drive that is too full for the queue. */
+export interface Shortage {
+  key: string;
+  label: string;
+  waiting: number;
+  free: number;
+  missing: number;
+  /** Waiting downloads whose size isn't known. */
+  unknown: number;
+  /** The downloads that don't fit on it, by id. */
+  held: string[];
+}
+
+export interface SpaceReport {
+  /** The shortest drive first. */
+  drives: Shortage[];
+  held: string[];
+}
+
+/** What "Save on another drive" did. */
+export interface Moved {
+  moved: number;
+  stayed: number;
+}
+
 export type UiEvent =
   | { type: "upsert"; download: Download }
   | { type: "removed"; id: string }
   | { type: "progress_batch"; items: Progress[] }
   | { type: "resync" }
+  | { type: "space"; report: SpaceReport }
   | { type: "reuse_offer"; offer: Offer }
   | { type: "confirm_download"; id: string }
   | { type: "torrent_metadata"; id: string }
