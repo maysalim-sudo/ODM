@@ -11,6 +11,7 @@ pub use probe::{probe, ProbeResult};
 pub mod config;
 pub mod events;
 pub mod schedule;
+pub mod space;
 pub mod speed;
 
 pub use config::{apply_override, EngineConfig, ExistsChoice, ExistsPolicy, VideoOverride};

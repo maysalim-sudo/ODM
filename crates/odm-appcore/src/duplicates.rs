@@ -4,6 +4,7 @@ use odm_engine::convert::wants_mp3;
 use odm_store::DownloadRecord;
 
 pub use odm_engine::convert::asks_mp3;
+pub use odm_engine::space::free_space;
 
 /// The row that already holds this address with the same MP3 or video choice. Failed and
 /// cancelled rows don't count, so a click can try again; torrents are matched elsewhere.
@@ -129,57 +130,6 @@ mod name_tests {
         );
         let empty = tempfile::tempdir().unwrap();
         assert!(check_name(empty.path(), "a.iso", &["A.ISO".into()]).taken);
-    }
-}
-
-/// Free bytes on the drive that holds `dir`, or of its nearest existing parent (a folder ODM
-/// will create); `None` when the system can't say.
-pub fn free_space(dir: &std::path::Path) -> Option<u64> {
-    let mut at = dir;
-    while !at.exists() {
-        at = at.parent()?;
-    }
-    free_space_at(at)
-}
-
-#[cfg(windows)]
-fn free_space_at(dir: &std::path::Path) -> Option<u64> {
-    use std::os::windows::ffi::OsStrExt;
-    use windows_sys::Win32::Storage::FileSystem::GetDiskFreeSpaceExW;
-    let wide: Vec<u16> = dir.as_os_str().encode_wide().chain(Some(0)).collect();
-    let mut free: u64 = 0;
-    // SAFETY: `wide` is a NUL-terminated path; the out pointer is a live u64.
-    let ok = unsafe {
-        GetDiskFreeSpaceExW(
-            wide.as_ptr(),
-            &mut free,
-            std::ptr::null_mut(),
-            std::ptr::null_mut(),
-        )
-    };
-    (ok != 0).then_some(free)
-}
-
-#[cfg(unix)]
-fn free_space_at(dir: &std::path::Path) -> Option<u64> {
-    use std::os::unix::ffi::OsStrExt;
-    let c = std::ffi::CString::new(dir.as_os_str().as_bytes()).ok()?;
-    let mut s: libc::statvfs = unsafe { std::mem::zeroed() };
-    // SAFETY: `c` is a NUL-terminated path; `s` is a live statvfs.
-    let ok = unsafe { libc::statvfs(c.as_ptr(), &mut s) } == 0;
-    ok.then(|| s.f_bavail as u64 * s.f_frsize as u64)
-}
-
-#[cfg(test)]
-mod space_tests {
-    use super::free_space;
-
-    #[test]
-    fn free_space_is_read_for_a_folder_and_for_one_not_made_yet() {
-        let d = tempfile::tempdir().unwrap();
-        let here = free_space(d.path()).expect("free space");
-        assert!(here > 0);
-        assert!(free_space(&d.path().join("Videos").join("new")).is_some());
     }
 }
 
