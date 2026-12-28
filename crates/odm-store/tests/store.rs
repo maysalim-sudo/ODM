@@ -529,7 +529,7 @@ async fn delete_completed_before_removes_only_old_completed_records() {
     })
     .await
     .unwrap();
-    let gone = s.delete_completed_before(2000).await.unwrap();
+    let gone = s.delete_completed_before(2000, vec![]).await.unwrap();
     assert_eq!(gone, vec!["old".to_string()]);
     let left: Vec<String> = s
         .list_downloads()

@@ -1,4 +1,4 @@
-use odm_core::{category, filename, DownloadState, ErrorKind, OdmError};
+use odm_core::{category, filename, zipset, DownloadState, ErrorKind, OdmError};
 use odm_store::{ChunkRecord, DownloadRecord, Store};
 use std::collections::{HashMap, HashSet};
 use std::path::{Path, PathBuf};
@@ -239,6 +239,21 @@ fn remove_partials(rec: &DownloadRecord) {
         }
         _ => {}
     }
+}
+
+/// Finished parts of zip sets that still have an unfinished one: they stay in the list, or the
+/// set would look smaller than it is.
+fn unfinished_sets(all: &[DownloadRecord]) -> Vec<String> {
+    let set = |r: &DownloadRecord| zipset::part_of(&r.filename).map(|(s, _)| s.to_string());
+    let open: HashSet<String> = all
+        .iter()
+        .filter(|r| r.state != DownloadState::Completed)
+        .filter_map(set)
+        .collect();
+    all.iter()
+        .filter(|r| set(r).is_some_and(|s| open.contains(&s)))
+        .map(|r| r.id.clone())
+        .collect()
 }
 
 fn closed() -> OdmError {
@@ -1639,7 +1654,14 @@ impl Manager {
         }
         self.last_prune = Some(now.unix_ms);
         let cutoff = now.unix_ms - i64::from(days) * DAY_MS;
-        match self.env.store.delete_completed_before(cutoff).await {
+        let keep = match self.env.store.list_downloads().await {
+            Ok(all) => unfinished_sets(&all),
+            Err(e) => {
+                tracing::error!("history pass: {e}");
+                return;
+            }
+        };
+        match self.env.store.delete_completed_before(cutoff, keep).await {
             Ok(ids) => {
                 if !ids.is_empty() {
                     tracing::info!(

@@ -214,8 +214,13 @@ impl Store {
             .await
     }
     /// Deletes the records (never the files) of downloads completed before `cutoff_ms`.
-    pub async fn delete_completed_before(&self, cutoff_ms: i64) -> Result<Vec<String>, StoreError> {
-        self.call(move |c| repo::delete_completed_before(c, cutoff_ms))
+    /// `keep`: ids left alone whatever their age.
+    pub async fn delete_completed_before(
+        &self,
+        cutoff_ms: i64,
+        keep: Vec<String>,
+    ) -> Result<Vec<String>, StoreError> {
+        self.call(move |c| repo::delete_completed_before(c, cutoff_ms, &keep))
             .await
     }
     /// A download's own speed limit in bytes per second; None = none.

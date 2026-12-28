@@ -685,3 +685,49 @@ async fn start_now_runs_outside_the_queue_window() {
     wait_state(m.store(), &a, DownloadState::Completed).await;
     still_queued(m.store(), &b, 200).await;
 }
+
+#[tokio::test(flavor = "multi_thread")]
+async fn history_keeps_a_zip_set_until_it_is_whole() {
+    let d = tempfile::tempdir().unwrap();
+    let store = Store::open_in_memory().unwrap();
+    let now = real_ms();
+    let dir = d.path().to_string_lossy().into_owned();
+    let zip = |set: &str, n: u32| format!("{set}-20261228T135938Z-1-{n:03}.zip");
+    for (id, name, state) in [
+        ("part", zip("half", 1), DownloadState::Completed),
+        ("waits", zip("half", 2), DownloadState::Paused),
+        ("whole1", zip("whole", 1), DownloadState::Completed),
+        ("whole2", zip("whole", 2), DownloadState::Completed),
+    ] {
+        let mut r = DownloadRecord::new_file(id, "https://e.com/x", &name, &dir);
+        r.state = state;
+        r.finished_at = (state == DownloadState::Completed).then_some(now - 10 * DAY_MS);
+        store.insert_download(r).await.unwrap();
+    }
+    let m = ManagerHandle::start(
+        EngineConfig {
+            history_days: 7,
+            ..cfg(d.path())
+        },
+        store,
+    )
+    .await
+    .unwrap();
+    let deadline = Instant::now() + Duration::from_secs(10);
+    loop {
+        let mut left: Vec<String> = m
+            .store()
+            .list_downloads()
+            .await
+            .unwrap()
+            .into_iter()
+            .map(|r| r.id)
+            .collect();
+        left.sort();
+        if left == ["part", "waits"] {
+            break;
+        }
+        assert!(Instant::now() < deadline, "left: {left:?}");
+        tokio::time::sleep(Duration::from_millis(20)).await;
+    }
+}

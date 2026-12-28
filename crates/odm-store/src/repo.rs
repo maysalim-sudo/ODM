@@ -411,14 +411,15 @@ pub fn set_paused(c: &Connection, id: &str, reason: Option<&str>) -> rusqlite::R
     Ok(())
 }
 
-/// Deletes the records (never the files) of downloads completed before `cutoff_ms`.
+/// Deletes the records (never the files) of downloads completed before `cutoff_ms`, except `keep`.
 /// Returns their ids.
 pub fn delete_completed_before(
     c: &mut Connection,
     cutoff_ms: i64,
+    keep: &[String],
 ) -> rusqlite::Result<Vec<String>> {
     let tx = c.transaction()?;
-    let ids: Vec<String> = {
+    let mut ids: Vec<String> = {
         let mut st = tx.prepare(
             "SELECT id FROM downloads WHERE state='completed' AND finished_at IS NOT NULL
              AND finished_at < ?1 ORDER BY finished_at",
@@ -426,6 +427,7 @@ pub fn delete_completed_before(
         let rows = st.query_map([cutoff_ms], |r| r.get(0))?;
         rows.collect::<rusqlite::Result<_>>()?
     };
+    ids.retain(|id| !keep.contains(id));
     for id in &ids {
         tx.execute("DELETE FROM downloads WHERE id=?1", [id])?;
     }

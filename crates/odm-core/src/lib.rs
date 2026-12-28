@@ -6,6 +6,7 @@ pub mod ids;
 pub mod ipc;
 pub mod redact;
 pub mod state;
+pub mod zipset;
 
 pub use category::Category;
 pub use error::{ErrorKind, OdmError};
