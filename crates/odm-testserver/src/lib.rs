@@ -44,7 +44,11 @@ pub struct Faults {
     /// flight gets `429` + `Retry-After: 1`. The probe (`Range: bytes=0-0`) is
     /// never refused.
     pub max_parallel: Option<u32>,
+    /// `/file` requests after this many get `200` and a sign-in page, as when a login expires.
+    pub sign_in_after: Option<u32>,
 }
+
+pub const SIGN_IN_PAGE: &str = "<!doctype html><title>Sign in</title><p>Your session expired.</p>";
 
 struct Inner {
     data: Arc<Vec<u8>>,
@@ -165,6 +169,12 @@ async fn file(State(s): State<Arc<Inner>>, h: HeaderMap) -> Response<Body> {
             }
             return b.body(Body::empty()).unwrap();
         }
+    }
+    if matches!(f.sign_in_after, Some(k) if n > k) {
+        return Response::builder()
+            .header(header::CONTENT_TYPE, "text/html; charset=utf-8")
+            .body(Body::from(SIGN_IN_PAGE))
+            .unwrap();
     }
     if matches!(f.forbid_after, Some(k) if n > k) {
         return Response::builder().status(403).body(Body::empty()).unwrap();

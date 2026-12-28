@@ -170,3 +170,148 @@ async fn part_file_is_preallocated_to_full_size() {
     }
     m.cancel(&id, true).await.unwrap();
 }
+
+mod sign_in_page {
+    //! A login that expired answers `200` with a web page. On 2026-12-28 ODM saved Google's
+    //! sign-in page into 13 zips and counted it as progress.
+    use odm_core::{DownloadState, ErrorKind};
+    use odm_engine::{AddRequest, EngineConfig, ManagerHandle};
+    use odm_store::{DownloadRecord, Store};
+    use odm_testserver::{body, Faults, TestServer, SIGN_IN_PAGE};
+    use std::time::{Duration, Instant};
+
+    const MB: u64 = 1 << 20;
+
+    async fn manager(dir: &std::path::Path) -> ManagerHandle {
+        let cfg = EngineConfig {
+            download_dir: dir.to_path_buf(),
+            sort_by_type: false,
+            persist_interval: Duration::from_millis(50),
+            proxy: odm_engine::config::ProxyConfig::Direct,
+            ..EngineConfig::default()
+        };
+        ManagerHandle::start(cfg, Store::open_in_memory().unwrap())
+            .await
+            .unwrap()
+    }
+
+    async fn ended(m: &ManagerHandle, id: &str) -> DownloadRecord {
+        let deadline = Instant::now() + Duration::from_secs(20);
+        loop {
+            let r = m.store().get_download(id).await.unwrap().unwrap();
+            if matches!(r.state, DownloadState::Completed | DownloadState::Failed) {
+                return r;
+            }
+            assert!(Instant::now() < deadline, "still {:?}", r.state);
+            tokio::time::sleep(Duration::from_millis(20)).await;
+        }
+    }
+
+    fn named(url: String, name: &str) -> AddRequest {
+        AddRequest {
+            filename: Some(name.into()),
+            ..AddRequest::new(url)
+        }
+    }
+
+    #[tokio::test(flavor = "multi_thread")]
+    async fn is_never_saved_as_the_file() {
+        let d = tempfile::tempdir().unwrap();
+        let s = TestServer::start(
+            2 * MB,
+            Faults {
+                sign_in_after: Some(0),
+                ..Default::default()
+            },
+        )
+        .await;
+        let m = manager(d.path()).await;
+        let mut req = named(s.url("/file"), "photos-001.zip");
+        req.size_hint = Some(2 * MB);
+        let id = m.add(req).await.unwrap();
+        let r = ended(&m, &id).await;
+        assert_eq!(r.state, DownloadState::Failed);
+        assert_eq!(r.error_kind.as_deref(), Some("link_expired"));
+        assert_eq!(r.size, Some(2 * MB), "the real size is kept");
+        assert!(m.store().get_chunks(&id).await.unwrap().is_empty());
+        let files = std::fs::read_dir(d.path()).unwrap().count();
+        assert_eq!(files, 0, "nothing on disk");
+        // Told apart from a broken connection: no retries.
+        assert_eq!(ErrorKind::LinkExpired.code(), "link_expired");
+    }
+
+    #[tokio::test(flavor = "multi_thread")]
+    async fn in_the_middle_keeps_what_was_downloaded() {
+        let d = tempfile::tempdir().unwrap();
+        // The probe and the first request work; that one breaks off, and the login is gone.
+        let s = TestServer::start(
+            2 * MB,
+            Faults {
+                drop_after: Some(MB),
+                drop_times: 2,
+                sign_in_after: Some(2),
+                ..Default::default()
+            },
+        )
+        .await;
+        let m = manager(d.path()).await;
+        let mut req = named(s.url("/file"), "photos-001.zip");
+        req.max_connections = Some(1);
+        let id = m.add(req).await.unwrap();
+        let r = ended(&m, &id).await;
+        assert_eq!(r.error_kind.as_deref(), Some("link_expired"));
+        let written: u64 = m
+            .store()
+            .get_chunks(&id)
+            .await
+            .unwrap()
+            .iter()
+            .map(|c| c.written)
+            .sum();
+        assert_eq!(written, MB);
+        let part = std::fs::read_dir(d.path()).unwrap().next().unwrap();
+        let bytes = std::fs::read(part.unwrap().path()).unwrap();
+        assert_eq!(bytes[..MB as usize], body(2 * MB)[..MB as usize]);
+
+        // A fresh link carries on from there.
+        let good = TestServer::start(2 * MB, Faults::default()).await;
+        m.refresh_url(&id, good.url("/file"), None).await.unwrap();
+        m.resume(&id).await.unwrap();
+        let deadline = Instant::now() + Duration::from_secs(20);
+        while m.store().get_download(&id).await.unwrap().unwrap().state != DownloadState::Completed
+        {
+            assert!(Instant::now() < deadline);
+            tokio::time::sleep(Duration::from_millis(20)).await;
+        }
+        assert_eq!(
+            std::fs::read(d.path().join("photos-001.zip")).unwrap(),
+            body(2 * MB)
+        );
+    }
+
+    #[tokio::test(flavor = "multi_thread")]
+    async fn a_page_asked_for_still_downloads() {
+        let d = tempfile::tempdir().unwrap();
+        let s = TestServer::start(
+            MB,
+            Faults {
+                sign_in_after: Some(0),
+                ..Default::default()
+            },
+        )
+        .await;
+        let m = manager(d.path()).await;
+        for name in ["article.html", "article", "get.php"] {
+            let id = m.add(named(s.url("/file"), name)).await.unwrap();
+            assert_eq!(
+                ended(&m, &id).await.state,
+                DownloadState::Completed,
+                "{name}"
+            );
+            assert_eq!(
+                std::fs::read_to_string(d.path().join(name)).unwrap(),
+                SIGN_IN_PAGE
+            );
+        }
+    }
+}

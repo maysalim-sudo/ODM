@@ -26,6 +26,7 @@ fn ctx(
         cancel: CancellationToken::new(),
         require_partial,
         session_bytes: Arc::new(AtomicU64::new(0)),
+        expects_file: true,
     }
 }
 

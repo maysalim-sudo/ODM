@@ -285,10 +285,9 @@ pub async fn extract_start(
                         total,
                     };
                     let _ = events.emit(crate::EVENT, &ev);
-                    let (keep, dir) = (keep.clone(), dir.clone());
-                    tauri::async_runtime::spawn(async move {
-                        let _ = keep.reserve(Some((dir, total.saturating_sub(done)))).await;
-                    });
+                    // In order, from this thread: a late one after the end would keep the space taken.
+                    let left = Some((dir.clone(), total.saturating_sub(done)));
+                    let _ = tauri::async_runtime::block_on(keep.reserve(left));
                 },
             )
         })

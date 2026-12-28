@@ -22,6 +22,8 @@ pub struct ChunkCtx {
     pub cancel: CancellationToken,
     pub require_partial: bool,
     pub session_bytes: Arc<AtomicU64>,
+    /// A web page can't be the file: a login that expired sends one.
+    pub expects_file: bool,
 }
 
 #[derive(Debug, Clone)]
@@ -122,6 +124,10 @@ pub async fn run_chunk(ctx: &ChunkCtx, chunk: &ChunkRef) -> Result<(), ChunkFail
     };
 
     let status = resp.status().as_u16();
+    if status == 200 && ctx.expects_file && crate::probe::is_page(resp.headers()) {
+        // Before anything is written, or taken for a changed file and started over.
+        return Err(fail(ErrorKind::LinkExpired, crate::probe::PAGE_MESSAGE));
+    }
     match status {
         206 => {
             if content_range_start(resp.headers()) != Some(offset) {

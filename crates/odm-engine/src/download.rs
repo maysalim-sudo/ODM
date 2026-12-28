@@ -19,7 +19,7 @@ use crate::config::{EngineConfig, ExistsPolicy, ProxyConfig};
 use crate::convert::{mp3_name, to_mp3, wants_mp3};
 use crate::events::{ChunkViewState, EngineEvent, ProgressSnapshot};
 use crate::hls::merge::resolve_ffmpeg;
-use crate::probe::{probe, ProbeResult};
+use crate::probe::{expects_file, probe, ProbeResult, PAGE_MESSAGE};
 use crate::retry::{backoff_delay, io_err};
 use crate::speed::{eta, SpeedMeter};
 use crate::worker::{run_chunk, ChunkCtx, ChunkFailure};
@@ -285,6 +285,9 @@ async fn run_inner(
         if chunks.is_empty() {
             transition(env, id, DownloadState::Probing, None).await;
             let p = probe_with_retry(env, &rec.url, &headers, cancel).await?;
+            if p.page && expects_file(&rec.filename, rec.mime.as_deref()) {
+                return Err(OdmError::new(ErrorKind::LinkExpired, PAGE_MESSAGE));
+            }
             env.store
                 .update_probe(
                     id,
@@ -537,6 +540,7 @@ async fn transfer(
         cancel: work.clone(),
         require_partial,
         session_bytes: session.clone(),
+        expects_file: expects_file(&rec.filename, rec.mime.as_deref()),
     };
     let mut max_conn = rec.max_connections.clamp(1, 32) as usize;
 

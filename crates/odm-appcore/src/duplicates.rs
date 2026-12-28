@@ -153,7 +153,8 @@ pub async fn measure(
     let url = rec.final_url.as_deref().unwrap_or(&rec.url);
     odm_engine::probe::probe(&client, url, &odm_engine::download::header_map(&headers))
         .await
-        .ok()?
+        .ok()
+        .filter(|p| !p.page)?
         .size
 }
 

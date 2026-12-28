@@ -12,6 +12,8 @@ pub struct ProbeResult {
     pub last_modified: Option<String>,
     pub mime: Option<String>,
     pub filename: Option<String>,
+    /// The answer is a web page, not a file offered for download.
+    pub page: bool,
 }
 
 impl ProbeResult {
@@ -28,6 +30,25 @@ pub fn parse_content_range_total(v: &str) -> Option<u64> {
     let rest = v.trim().strip_prefix("bytes ")?;
     let (_, total) = rest.split_once('/')?;
     total.trim().parse().ok()
+}
+
+/// What to say when a web page came instead of the file.
+pub const PAGE_MESSAGE: &str = "the server sent a web page instead of the file";
+
+/// Whether these headers announce a web page. One offered under a file name is a download.
+pub fn is_page(h: &HeaderMap) -> bool {
+    !h.contains_key(header::CONTENT_DISPOSITION)
+        && header_str(h, header::CONTENT_TYPE)
+            .is_some_and(|m| m.trim_start().to_ascii_lowercase().starts_with("text/html"))
+}
+
+/// Whether a download is surely not a web page, so that getting one means the link or the login
+/// behind it has expired: by the type the server gave before, else by a name like "x.zip".
+pub fn expects_file(filename: &str, mime: Option<&str>) -> bool {
+    match mime {
+        Some(m) => !m.to_ascii_lowercase().starts_with("text/html"),
+        None => odm_core::category::detect(filename, None) != odm_core::Category::General,
+    }
 }
 
 fn header_str(h: &HeaderMap, name: header::HeaderName) -> Option<String> {
@@ -84,6 +105,7 @@ pub async fn probe(
     };
 
     Ok(ProbeResult {
+        page: status == 200 && is_page(&h),
         final_url,
         size,
         supports_range,
