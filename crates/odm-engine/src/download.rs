@@ -39,6 +39,8 @@ pub struct DownloadEnv {
     pub local_limits: Arc<Mutex<HashMap<String, Arc<SpeedLimiter>>>>,
     /// The BitTorrent client, shared by every torrent download.
     pub torrents: Arc<dyn odm_torrent::TorrentClient>,
+    /// Reads the free space on the drives.
+    pub disks: Arc<dyn crate::space::Disks>,
 }
 
 impl DownloadEnv {
@@ -56,6 +58,7 @@ impl DownloadEnv {
             exists_overrides: Arc::default(),
             local_limits: Arc::default(),
             torrents: odm_torrent::rqbit::LibrqbitClient::new(config.torrent.clone()),
+            disks: Arc::new(crate::space::RealDisks),
             config,
         }
     }

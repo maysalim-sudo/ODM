@@ -1,6 +1,8 @@
 use odm_core::DownloadState;
 use serde::Serialize;
 
+use crate::space::SpaceReport;
+
 /// Per-chunk state for the UI chunk map (spec 5.7, 9). Not persisted.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize)]
 #[serde(rename_all = "snake_case")]
@@ -80,6 +82,10 @@ pub enum EngineEvent {
     /// The queue ran at least one download to completion and now has nothing left
     /// to run (nothing queued, active or waiting for an answer).
     QueueDone,
+    /// Which waiting downloads don't fit on their drives changed.
+    Space {
+        report: SpaceReport,
+    },
     /// A torrent's file list is now known (`ManagerHandle::torrent_files`).
     TorrentMetadata {
         id: String,

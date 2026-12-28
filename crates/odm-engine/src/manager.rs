@@ -16,6 +16,7 @@ use crate::download::{
 use crate::hls::run::{run_hls, temp_dir};
 use crate::schedule::{Clock, LocalNow, SystemClock};
 use crate::site::{run_site, temp_dir as site_temp_dir};
+use crate::space::{Disks, Need, SpaceReport};
 use crate::torrent::run::run_torrent;
 use crate::torrent::{
     client_settings, file_records, store_metadata, stored_torrent, write_torrent, TorrentAdded,
@@ -26,6 +27,10 @@ use odm_store::{TorrentFileRecord, TorrentMetaRecord};
 use odm_torrent::{TorrentClient, TorrentError, TorrentMeta, TorrentSource};
 
 const SHUTDOWN_GRACE: Duration = Duration::from_secs(3);
+/// A drive that doesn't answer within this doesn't hold the queue up.
+const DRIVE_TIMEOUT: Duration = Duration::from_secs(2);
+/// How long such a drive is left alone before it is asked again.
+const DRIVE_RETRY: Duration = Duration::from_secs(60);
 const DAY_MS: i64 = 24 * 60 * 60 * 1000;
 
 /// `pause_reason` of a download paused by the queue schedule at its stop time.
@@ -146,6 +151,7 @@ enum Cmd {
     Finished(String, Outcome),
     AnswerExists(String, ExistsChoice, oneshot::Sender<Result<(), OdmError>>),
     SetDownloadLimit(String, Option<u64>, oneshot::Sender<Result<(), OdmError>>),
+    Space(oneshot::Sender<SpaceReport>),
     Reorder(Vec<String>, oneshot::Sender<Result<(), OdmError>>),
     Tick,
     Shutdown(oneshot::Sender<()>),
@@ -186,6 +192,10 @@ struct Manager {
     fetchers: HashMap<String, CancellationToken>,
     /// Whether polite mode acts now (its setting through its schedule); read by its task.
     polite_on: Arc<std::sync::atomic::AtomicBool>,
+    /// Which waiting downloads don't fit on their drives, as last worked out.
+    space: SpaceReport,
+    /// Folders whose drive didn't answer in time, and when.
+    silent: HashMap<PathBuf, std::time::Instant>,
 }
 
 #[derive(Clone)]
@@ -247,7 +257,7 @@ impl ManagerHandle {
         store: Store,
         torrents: Arc<dyn TorrentClient>,
     ) -> Result<ManagerHandle, OdmError> {
-        Self::start_inner(config, store, Arc::new(SystemClock), Some(torrents)).await
+        Self::start_inner(config, store, Arc::new(SystemClock), Some(torrents), None).await
     }
 
     /// Like `start`, reading the schedules and the history age from `clock`.
@@ -256,7 +266,16 @@ impl ManagerHandle {
         store: Store,
         clock: Arc<dyn Clock>,
     ) -> Result<ManagerHandle, OdmError> {
-        Self::start_inner(config, store, clock, None).await
+        Self::start_inner(config, store, clock, None, None).await
+    }
+
+    /// Like `start`, reading the free space from `disks`.
+    pub async fn start_with_disks(
+        config: EngineConfig,
+        store: Store,
+        disks: Arc<dyn Disks>,
+    ) -> Result<ManagerHandle, OdmError> {
+        Self::start_inner(config, store, Arc::new(SystemClock), None, Some(disks)).await
     }
 
     async fn start_inner(
@@ -264,6 +283,7 @@ impl ManagerHandle {
         store: Store,
         clock: Arc<dyn Clock>,
         torrents: Option<Arc<dyn TorrentClient>>,
+        disks: Option<Arc<dyn Disks>>,
     ) -> Result<ManagerHandle, OdmError> {
         let config = config.sanitized();
         store.reset_interrupted().await.map_err(store_err)?;
@@ -272,6 +292,9 @@ impl ManagerHandle {
         let mut env = DownloadEnv::new(store.clone(), config.clone(), limiter, events.clone());
         if let Some(t) = torrents {
             env.torrents = t;
+        }
+        if let Some(d) = disks {
+            env.disks = d;
         }
         let (tx, rx) = mpsc::channel(256);
         let manager = Manager {
@@ -290,6 +313,8 @@ impl ManagerHandle {
             ran: false,
             fetchers: HashMap::new(),
             polite_on: Arc::new(std::sync::atomic::AtomicBool::new(false)),
+            space: SpaceReport::default(),
+            silent: HashMap::new(),
         };
         manager.update_polite();
         tokio::spawn(crate::polite::run(
@@ -448,6 +473,13 @@ impl ManagerHandle {
         rx.await.map_err(|_| closed())?
     }
 
+    /// Which waiting downloads don't fit on their drives, and by how much.
+    pub async fn space(&self) -> Result<SpaceReport, OdmError> {
+        let (tx, rx) = oneshot::channel();
+        self.send(Cmd::Space(tx)).await?;
+        rx.await.map_err(|_| closed())
+    }
+
     pub async fn list(&self) -> Result<Vec<(DownloadRecord, u64)>, OdmError> {
         self.store.list_with_bytes().await.map_err(store_err)
     }
@@ -521,6 +553,16 @@ impl Manager {
         self.tick().await;
         self.schedule().await;
         while let Some(cmd) = rx.recv().await {
+            // The user changed what is waiting, which can make room for a held download.
+            let changed = matches!(
+                cmd,
+                Cmd::Pause(_)
+                    | Cmd::PauseAll
+                    | Cmd::Cancel(..)
+                    | Cmd::Remove(..)
+                    | Cmd::Reorder(..)
+                    | Cmd::SetTarget(..)
+            );
             match cmd {
                 Cmd::Add(req, reply) => {
                     let r = self.add(req).await;
@@ -611,6 +653,9 @@ impl Manager {
                     self.tick().await;
                     self.schedule().await;
                 }
+                Cmd::Space(reply) => {
+                    let _ = reply.send(self.space.clone());
+                }
                 Cmd::Finished(id, outcome) => self.finished(id, outcome).await,
                 Cmd::AnswerExists(id, choice, reply) => {
                     let r = self.answer_exists(&id, choice).await;
@@ -643,6 +688,9 @@ impl Manager {
                     }
                     break;
                 }
+            }
+            if changed && !self.space.held.is_empty() {
+                self.schedule().await;
             }
             if self.shutdown_reply.is_some() && self.active.is_empty() {
                 let _ = self.shutdown_reply.take().unwrap().send(());
@@ -1554,6 +1602,10 @@ impl Manager {
                 }
             }
         }
+        if !self.space.held.is_empty() {
+            // Something may have made room.
+            self.schedule().await;
+        }
         self.prune_history(now).await;
     }
 
@@ -1588,7 +1640,83 @@ impl Manager {
         }
     }
 
+    /// Works out which queued downloads fit, and says so when that changed.
+    async fn update_space(&mut self) {
+        let queued = self.env.store.list_by_state(DownloadState::Queued).await;
+        let all = self.env.store.list_with_bytes().await;
+        let (queued, all) = match (queued, all) {
+            (Ok(q), Ok(a)) => (q, a),
+            (Err(e), _) | (_, Err(e)) => {
+                tracing::error!("space: {e}");
+                return;
+            }
+        };
+        let bytes: HashMap<&str, u64> = all.iter().map(|(r, b)| (r.id.as_str(), *b)).collect();
+        let running: Vec<&DownloadRecord> = all
+            .iter()
+            .map(|(r, _)| r)
+            .filter(|r| self.active.contains_key(&r.id))
+            .collect();
+        let waiting: Vec<&DownloadRecord> = queued
+            .iter()
+            .filter(|r| !self.active.contains_key(&r.id))
+            .collect();
+        let dirs: HashSet<PathBuf> = running
+            .iter()
+            .chain(&waiting)
+            .map(|r| PathBuf::from(&r.save_dir))
+            .collect();
+        let drives = self.drives(dirs).await;
+        let need = |r: &&DownloadRecord| Need {
+            id: r.id.clone(),
+            drive: drives.get(Path::new(&r.save_dir)).cloned(),
+            left: r
+                .size
+                .map(|s| s.saturating_sub(bytes.get(r.id.as_str()).copied().unwrap_or(0))),
+        };
+        let report = crate::space::plan(
+            &running.iter().map(need).collect::<Vec<_>>(),
+            &waiting.iter().map(need).collect::<Vec<_>>(),
+        );
+        if report != self.space {
+            self.space = report.clone();
+            let _ = self.env.events.send(EngineEvent::Space { report });
+        }
+    }
+
+    /// The drive of each folder. One that doesn't answer in time is left out, and left alone
+    /// for a while.
+    async fn drives(&mut self, dirs: HashSet<PathBuf>) -> HashMap<PathBuf, crate::space::Drive> {
+        self.silent.retain(|_, at| at.elapsed() < DRIVE_RETRY);
+        let asked: Vec<_> = dirs
+            .into_iter()
+            .filter(|d| !self.silent.contains_key(d))
+            .map(|d| {
+                let (disks, dir) = (self.env.disks.clone(), d.clone());
+                (d, tokio::task::spawn_blocking(move || disks.drive_of(&dir)))
+            })
+            .collect();
+        let until = tokio::time::Instant::now() + DRIVE_TIMEOUT;
+        let mut out = HashMap::new();
+        for (dir, answer) in asked {
+            match tokio::time::timeout_at(until, answer).await {
+                Ok(Ok(Some(drive))) => {
+                    out.insert(dir, drive);
+                }
+                Ok(_) => {}
+                Err(_) => {
+                    tracing::warn!(dir = %dir.display(), "the drive didn't answer; its free space is not checked");
+                    self.silent.insert(dir, std::time::Instant::now());
+                }
+            }
+        }
+        out
+    }
+
     async fn schedule(&mut self) {
+        if self.shutdown_reply.is_none() {
+            self.update_space().await;
+        }
         if self.shutdown_reply.is_some() || (!self.queue_open && self.bypass.is_empty()) {
             return;
         }
@@ -1609,6 +1737,8 @@ impl Manager {
             .map(|r| r.id)
             .filter(|id| !self.active.contains_key(id))
             .filter(|id| self.queue_open || self.bypass.contains(id))
+            // Not even one the user started: it would only fail once the drive is full.
+            .filter(|id| !self.space.held.contains(id))
             .take(free)
             .collect();
         for id in ids {
