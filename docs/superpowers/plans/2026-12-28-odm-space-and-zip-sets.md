@@ -339,6 +339,18 @@ A second `extract_start` returns `"ODM is already extracting another set."` The 
 - [ ] **Step 5: Look at every state** in the preview page
 - [ ] **Step 6: Commit** `feat: extract a finished zip set with one click`
 
+### Task 11b: A sign-in page is not a download (added 2026-12-28, approved by the user)
+
+Google's login behind captured links expires after about two hours. The server then answers `200` with its sign-in page, which ODM wrote into the part file and counted as progress; resuming later could build a damaged zip on top of it.
+
+**Files:** Modify `crates/odm-engine/src/worker.rs`, `download.rs`; test in `tests/regression.rs` (the test server gains a fault that answers `200 text/html`)
+
+- [ ] **Step 1: Failing tests:** a download whose stored type isn't HTML and that gets `200 text/html` fails with `link_expired`, writes nothing and keeps the bytes it already had; a page saved on purpose (`.html`) still downloads
+- [ ] **Step 2:** `cargo test -p odm-engine --test regression` — Expected: FAIL
+- [ ] **Step 3: Implement**, reusing `ErrorKind::LinkExpired` and its "Paste new link" fix
+- [ ] **Step 4:** the engine's suites — Expected: PASS
+- [ ] **Step 5: Commit** `fix(engine): a sign-in page is never saved as part of a file`
+
 ### Task 12: Words, full checks, and a real try
 
 **Files:** Modify `CHANGELOG.md` (Unreleased), `README.md`, `store/PRIVACY.md`

@@ -1,6 +1,8 @@
 import * as api from "./api";
 import { queueOrder } from "./home";
 import { ReloadGate, addFinished, addOffer, addPrompt, applyEvent, counts, keepVisible, nextConfirm, nextFinished, visible, type Filter, type Row, type SortDir, type SortKey, type StatusFilter } from "./model";
+import { pickMany } from "./selection";
+import { collapse } from "./sets";
 import type { AfterQueue, ConfirmArgs, ExistsChoice, ExistsPrompt, Offer, UiEvent } from "./types";
 
 class DownloadsStore {
@@ -40,6 +42,15 @@ class DownloadsStore {
     const list = visible(this.rows, this.filter, this.sortKey, this.sortDir);
     return this.filter.status === "queued" ? queueOrder(list) : list;
   });
+  /** The same with one stand-in row for each zip set, sorted by its totals. */
+  collapsed = $derived.by(() => {
+    const { rows, sets } = collapse(this.visible, this.rows.values());
+    if (sets.size === 0) return { rows, sets };
+    const list = visible(new Map(rows.map((r) => [r.id, r])), { status: "all", category: null }, this.sortKey, this.sortDir);
+    return { rows: this.filter.status === "queued" ? queueOrder(list) : list, sets };
+  });
+  /** The zip sets shown with their parts, by key. */
+  openSets = $state<Set<string>>(new Set());
   counts = $derived(counts(this.rows, this.filter.category));
   /** The download the "New download" dialog is about, if any. */
   confirmRow = $derived(nextConfirm(this.confirms, [...this.rows.values()]));
@@ -246,6 +257,18 @@ class DownloadsStore {
       else for (const x of order.slice(Math.min(a, b), Math.max(a, b) + 1)) next.add(x);
     }
     this.selected = next;
+  }
+
+  /** Like `select`, for a set: all its parts at once. */
+  selectMany(ids: string[], mode: "one" | "toggle" | "range", order: string[]): void {
+    this.selected = pickMany(this.selected, ids, mode, order);
+  }
+
+  toggleSet(key: string, open = !this.openSets.has(key)): void {
+    const next = new Set(this.openSets);
+    if (open) next.add(key);
+    else next.delete(key);
+    this.openSets = next;
   }
 
   toggleSort(key: SortKey): void {

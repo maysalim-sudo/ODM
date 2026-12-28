@@ -31,7 +31,7 @@ describe("the bottom panel replaces the details drawer", () => {
   });
 
   it("a right-click on a download opens the menu for the selection", () => {
-    expect(appSvelte).toContain('closest<HTMLElement>("[data-row]")');
+    expect(appSvelte).toContain('closest<HTMLElement>("[data-row], [data-set]")');
     expect(appSvelte).toMatch(/if \(!downloads\.selected\.has\(id\)\) downloads\.select\(id, "one"\);/);
     expect(appSvelte).toContain("items={contextMenu(downloads.selectedRows");
   });

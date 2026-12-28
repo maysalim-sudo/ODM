@@ -267,8 +267,16 @@
 
   /** Right-click on a download: it joins the selection (or becomes it), and the menu opens there. */
   function oncontextmenu(e: MouseEvent) {
-    const el = (e.target as Element | null)?.closest<HTMLElement>("[data-row]");
+    const el = (e.target as Element | null)?.closest<HTMLElement>("[data-row], [data-set]");
     const id = el?.dataset.row;
+    const set = downloads.collapsed.sets.get(el?.dataset.set ?? "");
+    if (set) {
+      const ids = set.shown.map((r) => r.id);
+      e.preventDefault();
+      if (!ids.every((x) => downloads.selected.has(x))) downloads.selectMany(ids, "one", ids);
+      context = { x: e.clientX, y: e.clientY };
+      return;
+    }
     if (!id || !downloads.rows.has(id)) return;
     e.preventDefault();
     if (!downloads.selected.has(id)) downloads.select(id, "one");

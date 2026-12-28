@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { BAR_MENUS, LOW_KBPS, SEL_LABELS, againArgs, contextMenu, moveManyInQueue, targets, type SelAction } from "./selection";
+import { BAR_MENUS, LOW_KBPS, SEL_LABELS, againArgs, contextMenu, moveManyInQueue, targets, type SelAction, pickMany } from "./selection";
 import { toRow, type Row } from "./model";
 import type { Download } from "./types";
 
@@ -146,5 +146,23 @@ describe("againArgs", () => {
     });
     expect(againArgs(row("h", { kind: "hls", url: "https://e.com/a.m3u8" }))).toEqual({ url: "https://e.com/a.m3u8", stream: true });
     expect(againArgs(row("t", { kind: "torrent" }))).toBeNull();
+  });
+});
+
+describe("pickMany", () => {
+  const order = ["a", "z1", "z2", "z3", "b", "c"];
+  const zip = ["z1", "z2", "z3"];
+  const pick = (from: string[], mode: "one" | "toggle" | "range") => [...pickMany(new Set(from), zip, mode, order)].sort();
+
+  it("replaces the selection with all of them", () => expect(pick(["a"], "one")).toEqual(zip));
+  it("adds them all unless all are in already", () => {
+    expect(pick(["a"], "toggle")).toEqual(["a", ...zip]);
+    expect(pick(["a", "z1"], "toggle")).toEqual(["a", ...zip]);
+    expect(pick(["a", ...zip], "toggle")).toEqual(["a"]);
+  });
+  it("runs from the last selected one through all of them", () => {
+    expect(pick(["a"], "range")).toEqual(["a", ...zip]);
+    expect(pick(["c"], "range")).toEqual(["b", "c", ...zip]);
+    expect(pick([], "range")).toEqual(zip);
   });
 });

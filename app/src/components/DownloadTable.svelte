@@ -1,9 +1,11 @@
 <script lang="ts">
   import { downloads } from "../lib/downloads.svelte";
   import { formatBytes, formatDate, formatEta, formatSpeed } from "../lib/format";
-  import { progressPct, rowStatus, type SortKey } from "../lib/model";
+  import { progressPct, rowStatus, type Row, type SortKey } from "../lib/model";
   import { queueSchedule } from "../lib/queueSchedule.svelte";
+  import { setHeld, setSummary, type ZipSet } from "../lib/sets";
   import { space } from "../lib/space.svelte";
+  import Icon from "./Icon.svelte";
   import ProgressBar from "./ProgressBar.svelte";
 
   let { onopen }: { onopen: (id: string) => void } = $props();
@@ -18,8 +20,34 @@
     { key: "created_at", label: "Added", cls: "num added c-added" },
   ];
 
+  const mode = (e: MouseEvent) => (e.shiftKey ? "range" : e.ctrlKey || e.metaKey ? "toggle" : "one");
+  const sets = $derived(downloads.collapsed.sets);
+  /** Every download in the order on screen, those of closed sets included. */
+  const order = $derived(downloads.collapsed.rows.flatMap((r) => sets.get(r.id)?.shown.map((p) => p.id) ?? [r.id]));
+
   function click(e: MouseEvent, id: string) {
-    downloads.select(id, e.shiftKey ? "range" : e.ctrlKey || e.metaKey ? "toggle" : "one");
+    downloads.select(id, mode(e), order);
+  }
+
+  function clickSet(e: MouseEvent, set: ZipSet) {
+    downloads.selectMany(set.shown.map((r) => r.id), mode(e), order);
+  }
+
+  function keySet(e: KeyboardEvent, set: ZipSet) {
+    if (e.target !== e.currentTarget) return;
+    if (e.key === "Enter") downloads.toggleSet(set.key);
+    else if (e.key === "ArrowRight") downloads.toggleSet(set.key, true);
+    else if (e.key === "ArrowLeft") downloads.toggleSet(set.key, false);
+    else if (e.key === " ") {
+      e.preventDefault();
+      downloads.selectMany(set.shown.map((r) => r.id), "toggle", order);
+    }
+  }
+
+  /** "Status" of a whole set: what holds it back, else how far it is. */
+  function setStatus(set: ZipSet): string {
+    if (set.total.state === "queued") return setHeld(set, space.report) ?? queueSchedule.wait ?? `${set.done} of ${set.all.length} done`;
+    return set.failed > 0 ? `${set.failed} failed` : `${set.done} of ${set.all.length} done`;
   }
 
   function key(e: KeyboardEvent, id: string) {
@@ -30,6 +58,82 @@
     }
   }
 </script>
+
+{#snippet line(row: Row, part: boolean)}
+  {@const pct = row.segments || row.size ? progressPct(row) : null}
+  <tr
+    class:selected={downloads.selected.has(row.id)}
+    class:part
+    data-row={row.id}
+    tabindex="0"
+    aria-selected={downloads.selected.has(row.id)}
+    onclick={(e) => click(e, row.id)}
+    ondblclick={() => onopen(row.id)}
+    onkeydown={(e) => key(e, row.id)}
+  >
+    <td class="name" title={row.filename}>{row.filename}</td>
+    <td class="num">{row.size === null ? "Unknown" : formatBytes(row.size)}</td>
+    <td class="progress">
+      <div class="progress-cell">
+        <ProgressBar value={pct} state={row.state} />
+        <span>{pct === null ? formatBytes(row.bytes) : `${pct.toFixed(pct < 100 ? 1 : 0)}%`}</span>
+      </div>
+    </td>
+    <td class="num c-speed">{row.state === "downloading" ? formatSpeed(row.speed_bps) : "—"}</td>
+    <td class="num c-eta">{row.state === "downloading" ? formatEta(row.eta_s) : "—"}</td>
+    <td class="status" class:bad={row.state === "failed"} title={row.error_message ?? rowStatus(row, downloads.confirms.includes(row.id), space.wait(row) ?? queueSchedule.wait)}>
+      {rowStatus(row, downloads.confirms.includes(row.id), space.wait(row) ?? queueSchedule.wait)}
+    </td>
+    <td class="num added c-added">{formatDate(row.created_at)}</td>
+  </tr>
+{/snippet}
+
+{#snippet setRow(set: ZipSet)}
+  {@const row = set.total}
+  {@const pct = row.size ? progressPct(row) : null}
+  {@const open = downloads.openSets.has(set.key)}
+  {@const picked = set.shown.every((r) => downloads.selected.has(r.id))}
+  <tr
+    class="set"
+    class:selected={picked}
+    data-set={set.key}
+    tabindex="0"
+    aria-selected={picked}
+    aria-expanded={open}
+    onclick={(e) => clickSet(e, set)}
+    ondblclick={() => downloads.toggleSet(set.key)}
+    onkeydown={(e) => keySet(e, set)}
+  >
+    <td class="name" title={`${set.name}: ${setSummary(set)}`}>
+      <button
+        class="arrow"
+        class:open
+        aria-label={`${open ? "Hide" : "Show"} the ${set.shown.length} zips of ${set.name}`}
+        aria-expanded={open}
+        onclick={(e) => {
+          e.stopPropagation();
+          downloads.toggleSet(set.key);
+        }}
+        ondblclick={(e) => e.stopPropagation()}
+      >
+        <Icon name="chevron" size={14} />
+      </button>
+      {set.name}
+      <span class="count">{set.all.length} zips</span>
+    </td>
+    <td class="num">{row.size === null ? "Unknown" : formatBytes(row.size)}</td>
+    <td class="progress">
+      <div class="progress-cell">
+        <ProgressBar value={pct} state={row.state} />
+        <span>{pct === null ? formatBytes(row.bytes) : `${pct.toFixed(pct < 100 ? 1 : 0)}%`}</span>
+      </div>
+    </td>
+    <td class="num c-speed">{row.state === "downloading" ? formatSpeed(row.speed_bps) : "—"}</td>
+    <td class="num c-eta">{row.state === "downloading" ? formatEta(row.eta_s) : "—"}</td>
+    <td class="status" class:bad={set.failed > 0} title={setStatus(set)}>{setStatus(set)}</td>
+    <td class="num added c-added">{formatDate(row.created_at)}</td>
+  </tr>
+{/snippet}
 
 <div class="wrap">
   {#if downloads.visible.length === 0}
@@ -55,32 +159,16 @@
         </tr>
       </thead>
       <tbody>
-        {#each downloads.visible as row (row.id)}
-          {@const pct = row.segments || row.size ? progressPct(row) : null}
-          <tr
-            class:selected={downloads.selected.has(row.id)}
-            data-row={row.id}
-            tabindex="0"
-            aria-selected={downloads.selected.has(row.id)}
-            onclick={(e) => click(e, row.id)}
-            ondblclick={() => onopen(row.id)}
-            onkeydown={(e) => key(e, row.id)}
-          >
-            <td class="name" title={row.filename}>{row.filename}</td>
-            <td class="num">{row.size === null ? "Unknown" : formatBytes(row.size)}</td>
-            <td class="progress">
-              <div class="progress-cell">
-                <ProgressBar value={pct} state={row.state} />
-                <span>{pct === null ? formatBytes(row.bytes) : `${pct.toFixed(pct < 100 ? 1 : 0)}%`}</span>
-              </div>
-            </td>
-            <td class="num c-speed">{row.state === "downloading" ? formatSpeed(row.speed_bps) : "—"}</td>
-            <td class="num c-eta">{row.state === "downloading" ? formatEta(row.eta_s) : "—"}</td>
-            <td class="status" class:bad={row.state === "failed"} title={row.error_message ?? rowStatus(row, downloads.confirms.includes(row.id), space.wait(row) ?? queueSchedule.wait)}>
-              {rowStatus(row, downloads.confirms.includes(row.id), space.wait(row) ?? queueSchedule.wait)}
-            </td>
-            <td class="num added c-added">{formatDate(row.created_at)}</td>
-          </tr>
+        {#each downloads.collapsed.rows as row (row.id)}
+          {@const set = sets.get(row.id)}
+          {#if set}
+            {@render setRow(set)}
+            {#if downloads.openSets.has(set.key)}
+              {#each set.shown as p (p.id)}{@render line(p, true)}{/each}
+            {/if}
+          {:else}
+            {@render line(row, false)}
+          {/if}
         {/each}
       </tbody>
     </table>
@@ -142,6 +230,35 @@
     white-space: nowrap;
     overflow: hidden;
     text-overflow: ellipsis;
+  }
+  .arrow {
+    display: inline-grid;
+    place-items: center;
+    width: 22px;
+    height: 22px;
+    margin: -3px 4px -3px -4px;
+    padding: 0;
+    border-color: transparent;
+    background: none;
+    color: var(--muted);
+    vertical-align: middle;
+    transform: rotate(-90deg);
+  }
+  .arrow.open {
+    transform: none;
+  }
+  .count {
+    margin-left: 6px;
+    color: var(--muted);
+  }
+  tr.set .name {
+    font-weight: 600;
+  }
+  tr.set .count {
+    font-weight: 400;
+  }
+  tr.part .name {
+    padding-left: 34px;
   }
   tr.selected td {
     background: var(--selected);

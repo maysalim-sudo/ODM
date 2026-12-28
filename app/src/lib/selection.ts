@@ -55,6 +55,23 @@ export const SEL_LABELS: Record<SelAction, string> = {
   delete: "Delete with file",
 };
 
+/**
+ * The selection after a click on something that stands for several downloads. `toggle` takes them
+ * out only when all are in; `range` runs from the last selected one through all of them.
+ */
+export function pickMany(selected: Set<string>, ids: string[], mode: "one" | "toggle" | "range", order: string[]): Set<string> {
+  if (mode === "one") return new Set(ids);
+  const next = new Set(selected);
+  if (mode === "toggle") {
+    const all = ids.every((id) => next.has(id));
+    for (const id of ids) all ? next.delete(id) : next.add(id);
+    return next;
+  }
+  const at = [[...selected].at(-1) ?? "", ...ids].map((id) => order.indexOf(id)).filter((i) => i !== -1);
+  for (const id of order.slice(Math.min(...at), Math.max(...at) + 1)) next.add(id);
+  return next;
+}
+
 /** "Set to low" and "Speed: low": slow enough to leave room for the rest. */
 export const LOW_KBPS = 256;
 
