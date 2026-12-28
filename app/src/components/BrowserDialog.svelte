@@ -14,6 +14,7 @@
   let testNote = $state<Note | null>(null);
   let repairNote = $state<Note | null>(null);
   let folderError = $state<string | null>(null);
+  let updateNote = $state<Note | null>(null);
 
   const st = $derived(integration.status);
   const problem = $derived(st ? integrationProblem(st) : null);
@@ -30,6 +31,7 @@
     testNote = null;
     repairNote = null;
     folderError = null;
+    updateNote = null;
     void integration.refresh();
   });
 
@@ -59,6 +61,19 @@
       repairNote = { kind: "error", text: api.errorText(e) };
     } finally {
       repairing = false;
+    }
+  }
+
+  async function updateExt() {
+    updateNote = null;
+    try {
+      await api.updateExtension();
+      updateNote = {
+        kind: "ok",
+        text: "Sent. The extension reloads itself within a minute. An extension from ODM 0.5.0 or earlier can't do this yet: reload it once on your browser's extensions page.",
+      };
+    } catch (e) {
+      updateNote = { kind: "error", text: api.errorText(e) };
     }
   }
 
@@ -99,7 +114,11 @@
     <div class="buttons">
       <button onclick={test} disabled={testing}>Test connection</button>
       <button onclick={repair} disabled={repairing}>Repair</button>
+      {#if st.extension_old}<button onclick={updateExt}>Update extension</button>{/if}
     </div>
+    {#if updateNote}
+      <p class={updateNote.kind === "ok" ? "note" : "form-error"} role={updateNote.kind === "ok" ? "status" : "alert"}>{updateNote.text}</p>
+    {/if}
     {#if testNote}
       <p class={testNote.kind === "ok" ? "note" : "form-error"} role={testNote.kind === "ok" ? "status" : "alert"}>{testNote.text}</p>
     {/if}

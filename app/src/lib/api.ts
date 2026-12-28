@@ -65,6 +65,7 @@ export const integrationStatus = () => invoke<IntegrationStatus>("integration_st
 /** Resolves with the ODM version that answered through the browser helper. */
 export const integrationTest = () => invoke<string>("integration_test");
 export const integrationRepair = () => invoke<IntegrationStatus>("integration_repair");
+export const updateExtension = () => invoke<void>("update_extension");
 export const openExtensionFolder = (kind: "chromium" | "firefox") => invoke<void>("open_extension_folder", { kind });
 
 /** Opens the browser on its extensions page (chrome://extensions and the like). */

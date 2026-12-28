@@ -83,6 +83,8 @@ export const ROWS: RowDef[] = [
 
   row("downloads", "speed_limit", "Speed limit", "Caps the total speed of all downloads.", ["speed_limit_kbps"]),
   row("downloads", "limit_schedule", "Limit only at certain times", "Outside these hours downloads run at full speed.", ["limit_schedule"]),
+  row("downloads", "polite_mode", "Polite mode", "ODM slows down when your other apps or devices need the internet, and speeds up when they're done. Torrents aren't slowed yet.", ["polite_mode"]),
+  row("downloads", "polite_schedule", "Be polite only at certain times", "Outside these hours ODM uses the full speed again.", ["polite_schedule"]),
   row("downloads", "max_connections", "Connections per download", "More connections can be faster. Some servers allow only a few.", ["max_connections"]),
   row("downloads", "queue_schedule", "Run the queue at certain times", "Downloads start at the start time and pause at the stop time.", ["queue_schedule"]),
   row("downloads", "after_queue", "When the queue is done", "Runs once the queue has nothing left to download.", ["after_queue"]),

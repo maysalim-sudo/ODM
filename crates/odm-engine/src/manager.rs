@@ -184,6 +184,8 @@ struct Manager {
     ran: bool,
     /// Metadata fetches of torrents waiting for their file list, by download id.
     fetchers: HashMap<String, CancellationToken>,
+    /// Whether polite mode acts now (its setting through its schedule); read by its task.
+    polite_on: Arc<std::sync::atomic::AtomicBool>,
 }
 
 #[derive(Clone)]
@@ -287,7 +289,13 @@ impl ManagerHandle {
             last_prune: None,
             ran: false,
             fetchers: HashMap::new(),
+            polite_on: Arc::new(std::sync::atomic::AtomicBool::new(false)),
         };
+        manager.update_polite();
+        tokio::spawn(crate::polite::run(
+            manager.env.limiter.clone(),
+            manager.polite_on.clone(),
+        ));
         let timer = tx.clone();
         let every = config.timer_interval;
         tokio::spawn(async move {
@@ -598,6 +606,7 @@ impl Manager {
                     self.env.client = build_client(&cfg);
                     self.max_concurrent = cfg.max_concurrent;
                     self.env.config = cfg;
+                    self.update_polite();
                     self.apply_torrent_settings().await;
                     self.tick().await;
                     self.schedule().await;
@@ -1504,12 +1513,20 @@ impl Manager {
         }
     }
 
+    /// Tells polite mode's task whether to act, from the setting and its schedule.
+    fn update_polite(&self) {
+        let on = self.env.config.polite_at(self.clock.now());
+        self.polite_on
+            .store(on, std::sync::atomic::Ordering::Relaxed);
+    }
+
     /// The timer: the speed-limit and queue schedules, and the daily history pass.
     async fn tick(&mut self) {
         if self.shutdown_reply.is_some() {
             return;
         }
         let now = self.clock.now();
+        self.update_polite();
         let rate = self.env.config.limit_at(now);
         if self.env.limiter.rate() != rate {
             self.env.limiter.set_rate(rate);

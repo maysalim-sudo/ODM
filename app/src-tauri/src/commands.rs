@@ -275,6 +275,7 @@ pub async fn apply_settings(
     let active = state.manager.active_count().await.unwrap_or(0);
     state.power.set_activity(active, saved.prevent_sleep);
     crate::shell::sync_speed_menu(app, saved.speed_limit_kbps);
+    crate::shell::sync_polite_menu(app, saved.polite_mode);
     if let Err(e) = app.emit(crate::SETTINGS_EVENT, &saved) {
         tracing::warn!("could not send the settings to the window: {e}");
     }
@@ -461,6 +462,12 @@ pub async fn integration_repair(state: State<'_, AppState>) -> Res<IntegrationSt
         .await
         .map_err(|e| e.to_string())??;
     Ok(current_status(&state, &host))
+}
+
+/// Asks the browser extension to reload itself from ODM's folder at its next check-in.
+#[tauri::command]
+pub fn update_extension(state: State<'_, AppState>) {
+    state.contact.request_reload();
 }
 
 #[tauri::command]

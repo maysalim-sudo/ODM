@@ -105,6 +105,7 @@ pub fn check_browser(
 pub struct Contact {
     last: Mutex<Option<(u64, String)>>,
     extension: Mutex<Option<String>>,
+    reload: std::sync::atomic::AtomicBool,
 }
 
 impl Contact {
@@ -126,6 +127,16 @@ impl Contact {
             None if cmd != cmd::PING && known.is_none() => *known = Some(String::new()),
             None => {}
         }
+    }
+
+    /// Asks the extension to reload itself at its next PING.
+    pub fn request_reload(&self) {
+        self.reload.store(true, std::sync::atomic::Ordering::SeqCst);
+    }
+
+    /// Hands out a pending reload request once.
+    pub fn take_reload(&self) -> bool {
+        self.reload.swap(false, std::sync::atomic::Ordering::SeqCst)
     }
 
     pub fn extension(&self) -> Option<String> {
@@ -404,6 +415,15 @@ mod tests {
         let (t, cmd) = c.get().unwrap();
         assert_eq!(cmd, "ADD_DOWNLOAD");
         assert!(now_ms().abs_diff(t) < 1000);
+    }
+
+    #[test]
+    fn a_reload_request_is_handed_out_once() {
+        let c = Contact::default();
+        assert!(!c.take_reload());
+        c.request_reload();
+        assert!(c.take_reload());
+        assert!(!c.take_reload());
     }
 
     #[test]

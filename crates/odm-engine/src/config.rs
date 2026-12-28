@@ -142,6 +142,10 @@ pub struct EngineConfig {
     pub on_exists: ExistsPolicy,
     /// When `speed_limit_bps` applies; None = always.
     pub limit_window: Option<Window>,
+    /// Polite mode: ODM slows itself when the user's other internet use needs the line.
+    pub polite: bool,
+    /// When polite mode applies, if it is on; None = always.
+    pub polite_window: Option<Window>,
     /// When queued downloads may run; None = always. Running ones pause when it ends.
     pub queue_window: Option<Window>,
     /// Remove completed records older than this many days, once a day; 0 = never.
@@ -184,6 +188,8 @@ impl Default for EngineConfig {
             tools_dir: None,
             on_exists: ExistsPolicy::Rename,
             limit_window: None,
+            polite: false,
+            polite_window: None,
             queue_window: None,
             history_days: 0,
             timer_interval: Duration::from_secs(30),
@@ -224,6 +230,11 @@ impl EngineConfig {
             Some(w) if !active(now, w) => 0,
             _ => self.speed_limit_bps,
         }
+    }
+
+    /// Whether polite mode acts at `now`: it is on, and inside its window if it has one.
+    pub fn polite_at(&self, now: LocalNow) -> bool {
+        self.polite && self.polite_window.as_ref().is_none_or(|w| active(now, w))
     }
 
     /// Whether queued downloads may start at `now`.

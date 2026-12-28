@@ -62,6 +62,8 @@ pub async fn dispatch(ctx: &IpcContext, req: Request) -> Response {
             id,
             &PingReply {
                 version: env!("CARGO_PKG_VERSION").to_string(),
+                // Only the extension's PING carries its version; ODM's own test must not take it.
+                reload: req.ext.is_some() && ctx.contact.take_reload(),
             },
         ),
         cmd::GET_SUMMARY => get_summary(ctx, id).await,

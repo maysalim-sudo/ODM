@@ -22,6 +22,9 @@ pub fn show_main(app: &AppHandle) {
     }
 }
 
+/// Menu id of the tray's "Polite mode" item.
+const POLITE_ID: &str = "speed_polite";
+
 /// The checkable items of the tray's "Speed limit" submenu: the presets, then Custom.
 struct SpeedItems(Vec<(&'static str, CheckMenuItem<Wry>)>);
 
@@ -36,7 +39,31 @@ pub fn sync_speed_menu(app: &AppHandle, kbps: u64) {
     }
 }
 
-fn speed_submenu(app: &App, kbps: u64) -> tauri::Result<Submenu<Wry>> {
+/// The tray's "Polite mode" check item.
+struct PoliteItem(CheckMenuItem<Wry>);
+
+/// Ticks "Polite mode" to match the setting.
+pub fn sync_polite_menu(app: &AppHandle, on: bool) {
+    if let Some(item) = app.try_state::<PoliteItem>() {
+        let _ = item.0.set_checked(on);
+    }
+}
+
+/// Polite mode from the tray: saves the switch the way the Settings page does.
+fn toggle_polite(app: &AppHandle) {
+    let app = app.clone();
+    tauri::async_runtime::spawn(async move {
+        let state = app.state::<AppState>();
+        let mut next = state.settings.lock().unwrap().clone();
+        next.polite_mode = !next.polite_mode;
+        if let Err(e) = crate::commands::apply_settings(&app, &state, next).await {
+            tracing::warn!("tray polite mode failed: {e}");
+        }
+        sync_polite_menu(&app, state.settings.lock().unwrap().polite_mode);
+    });
+}
+
+fn speed_submenu(app: &App, kbps: u64, polite: bool) -> tauri::Result<Submenu<Wry>> {
     let on = speed_menu::checked_id(kbps);
     let mut items = Vec::new();
     for (id, label, _) in speed_menu::PRESETS {
@@ -50,12 +77,24 @@ fn speed_submenu(app: &App, kbps: u64) -> tauri::Result<Submenu<Wry>> {
         custom,
         CheckMenuItem::with_id(app, custom, "Custom…", true, custom == on, None::<&str>)?,
     ));
-    let refs: Vec<&dyn tauri::menu::IsMenuItem<Wry>> = items
-        .iter()
-        .map(|(_, i)| i as &dyn tauri::menu::IsMenuItem<Wry>)
-        .collect();
+    let polite_item = CheckMenuItem::with_id(
+        app,
+        POLITE_ID,
+        "Polite mode (give way to other apps)",
+        true,
+        polite,
+        None::<&str>,
+    )?;
+    let sep = PredefinedMenuItem::separator(app)?;
+    let mut refs: Vec<&dyn tauri::menu::IsMenuItem<Wry>> = vec![&polite_item, &sep];
+    refs.extend(
+        items
+            .iter()
+            .map(|(_, i)| i as &dyn tauri::menu::IsMenuItem<Wry>),
+    );
     let sub = Submenu::with_items(app, "Speed limit", true, &refs)?;
     app.manage(SpeedItems(items));
+    app.manage(PoliteItem(polite_item));
     Ok(sub)
 }
 
@@ -74,13 +113,12 @@ fn set_speed_limit(app: &AppHandle, kbps: u64) {
 }
 
 pub fn setup(app: &mut App, background: bool) -> tauri::Result<()> {
-    let kbps = app
-        .state::<AppState>()
-        .settings
-        .lock()
-        .unwrap()
-        .speed_limit_kbps;
-    let speed = speed_submenu(app, kbps)?;
+    let (kbps, polite) = {
+        let state = app.state::<AppState>();
+        let s = state.settings.lock().unwrap();
+        (s.speed_limit_kbps, s.polite_mode)
+    };
+    let speed = speed_submenu(app, kbps, polite)?;
     let show = MenuItem::with_id(app, "show", "Show ODM", true, None::<&str>)?;
     let pause = MenuItem::with_id(app, "pause_all", "Pause all", true, None::<&str>)?;
     let resume = MenuItem::with_id(app, "resume_all", "Resume all", true, None::<&str>)?;
@@ -120,6 +158,7 @@ pub fn setup(app: &mut App, background: bool) -> tauri::Result<()> {
                 });
             }
             "quit" => request_quit(app),
+            POLITE_ID => toggle_polite(app),
             speed_menu::CUSTOM_ID => {
                 // Custom is typed in the Settings page, at its Speed section.
                 show_main(app);

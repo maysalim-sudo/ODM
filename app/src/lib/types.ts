@@ -211,6 +211,10 @@ export interface Settings {
   history_days: number;
   limit_schedule: Schedule;
   queue_schedule: Schedule;
+  /** ODM slows itself when the user's other internet use needs the line. */
+  polite_mode: boolean;
+  /** When polite mode applies, if enabled. */
+  polite_schedule: Schedule;
   after_queue: AfterQueue;
   /** File extensions left to the browser, lower case without the dot. */
   skip_types: string[];

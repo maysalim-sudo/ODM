@@ -2,6 +2,7 @@
 pub mod chunks;
 pub mod convert;
 pub mod limiter;
+pub mod polite;
 pub mod retry;
 
 pub use limiter::SpeedLimiter;

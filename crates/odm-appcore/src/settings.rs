@@ -52,6 +52,10 @@ pub struct Settings {
     pub limit_schedule: Schedule,
     /// When the queue runs, if enabled; otherwise it always runs.
     pub queue_schedule: Schedule,
+    /// Polite mode: ODM slows itself when the user's other internet use needs the line.
+    pub polite_mode: bool,
+    /// When polite mode applies, if enabled; otherwise whenever it is on.
+    pub polite_schedule: Schedule,
     pub after_queue: AfterQueue,
     /// File extensions left to the browser, lower case without the dot.
     pub skip_types: Vec<String>,
@@ -239,6 +243,10 @@ fn default_limit_schedule() -> Schedule {
     Schedule::new("09:00", "18:00")
 }
 
+fn default_polite_schedule() -> Schedule {
+    Schedule::new("08:00", "23:00")
+}
+
 fn default_queue_schedule() -> Schedule {
     Schedule::new("01:00", "07:00")
 }
@@ -376,6 +384,8 @@ impl Default for Settings {
             history_days: 0,
             limit_schedule: default_limit_schedule(),
             queue_schedule: default_queue_schedule(),
+            polite_mode: false,
+            polite_schedule: default_polite_schedule(),
             after_queue: AfterQueue::default(),
             skip_types: Vec::new(),
             video_quality: VideoQuality::default(),
@@ -564,6 +574,9 @@ impl Settings {
         self.limit_schedule
             .fix_times("limit_schedule", &default_limit_schedule(), &mut w);
         self.limit_schedule.fix_days("limit_schedule", &mut w);
+        self.polite_schedule
+            .fix_times("polite_schedule", &default_polite_schedule(), &mut w);
+        self.polite_schedule.fix_days("polite_schedule", &mut w);
         self.queue_schedule
             .fix_times("queue_schedule", &default_queue_schedule(), &mut w);
         self.queue_schedule.fix_days("queue_schedule", &mut w);
@@ -678,6 +691,8 @@ impl Settings {
                 OnExists::Ask => ExistsPolicy::Ask,
             },
             limit_window: self.limit_schedule.window(),
+            polite: self.polite_mode,
+            polite_window: self.polite_schedule.window(),
             queue_window: self.queue_schedule.window(),
             history_days: self.history_days,
             proxy: match self.proxy_mode {

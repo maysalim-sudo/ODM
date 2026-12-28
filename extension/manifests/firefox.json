@@ -9,6 +9,7 @@
     "nativeMessaging",
     "contextMenus",
     "storage",
+    "alarms",
     "webRequest"
   ],
   "host_permissions": [

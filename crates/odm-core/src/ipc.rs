@@ -190,6 +190,9 @@ pub struct AddTorrent {
 #[derive(Serialize)]
 pub struct PingReply {
     pub version: String,
+    /// The user asked ODM to update the extension: it reloads itself from its folder.
+    #[serde(skip_serializing_if = "std::ops::Not::not")]
+    pub reload: bool,
 }
 
 #[derive(Serialize)]

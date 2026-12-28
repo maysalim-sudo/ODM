@@ -14,6 +14,7 @@ import {
 } from "./lib/capture";
 import { DetectionState, STORAGE_KEY, TabSites, changedTabs } from "./lib/detection";
 import { MENU_ID } from "./lib/ids";
+import { ALARM_NAME, CHECK_MINUTES, RELOADED_FOR_KEY, shouldReload, type PingReply } from "./lib/selfUpdate";
 import { errorText, readFormat, type VideoFormat } from "./lib/protocol";
 import { isSitePage, toPagePayload } from "./lib/sites";
 import { isMagnet, isTorrentDownload, toTorrentPayload } from "./lib/torrent";
@@ -321,3 +322,21 @@ ext.contextMenus.onClicked.addListener(async (info, tab) => {
   const r = await send("ADD_DOWNLOAD", payload, 15000);
   if (!r || !r.ok) await flagError(errorText(r));
 });
+
+/** Asks ODM for its version and reloads from ODM's folder when that holds a newer extension. */
+async function checkForUpdate(): Promise<void> {
+  const r = await send<PingReply>("PING", {}, 5000);
+  const reply = r && r.ok ? (r.payload ?? null) : null;
+  const self = await ext.management?.getSelf?.().catch(() => undefined);
+  const mine = ext.runtime.getManifest().version;
+  const stored = await ext.storage.local.get(RELOADED_FOR_KEY);
+  if (!shouldReload(mine, self?.installType, reply, stored[RELOADED_FOR_KEY] as string | undefined)) return;
+  await ext.storage.local.set({ [RELOADED_FOR_KEY]: reply?.version });
+  ext.runtime.reload();
+}
+
+ext.alarms.create(ALARM_NAME, { periodInMinutes: CHECK_MINUTES });
+ext.alarms.onAlarm.addListener((a) => {
+  if (a.name === ALARM_NAME) void checkForUpdate().catch(() => {});
+});
+void checkForUpdate().catch(() => {});

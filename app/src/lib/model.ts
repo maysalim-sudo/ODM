@@ -408,7 +408,7 @@ export function integrationProblem(s: IntegrationStatus): string | null {
   if (!bad) {
     if (!s.extension_old) return null;
     const v = s.extension_version ? ` (${s.extension_version})` : "";
-    return `The ODM browser extension${v} is older than this ODM. Update it from your browser's extensions page.`;
+    return `The ODM browser extension${v} is older than this ODM. Choose Update extension, or reload it from your browser's extensions page.`;
   }
   if (bad.status === "missing") return `${bad.browser} is not registered.`;
   if (bad.status === "wrong_path") return `${bad.browser} is registered for another copy of ODM.`;

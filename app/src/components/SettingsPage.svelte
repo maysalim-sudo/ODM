@@ -529,6 +529,35 @@
                       {/if}
                     </div>
                   {/if}
+                  {#if any("polite_mode", "polite_schedule")}
+                    <div class="card">
+                      {#if show("polite_mode")}
+                        <SettingRow id="polite_mode">
+                          <Switch
+                            label="Polite mode"
+                            describedby="set-polite_mode-desc"
+                            checked={s.polite_mode}
+                            onchange={(v) => set("polite_mode", v)}
+                          />
+                        </SettingRow>
+                      {/if}
+                      {#if show("polite_schedule") && s.polite_mode}
+                        <SettingRow id="polite_schedule">
+                          <Switch
+                            label="Be polite only at certain times"
+                            describedby="set-polite_schedule-desc"
+                            checked={s.polite_schedule.enabled}
+                            onchange={(v) => s && set("polite_schedule", switchSchedule(s.polite_schedule, v))}
+                          />
+                          {#snippet below()}
+                            {#if s?.polite_schedule.enabled}
+                              <ScheduleEditor schedule={s.polite_schedule} fromLabel="From" toLabel="To" onchange={(v) => set("polite_schedule", v)} />
+                            {/if}
+                          {/snippet}
+                        </SettingRow>
+                      {/if}
+                    </div>
+                  {/if}
                   {#if any("max_connections")}
                     <div class="card">
                       <SettingRow id="max_connections">

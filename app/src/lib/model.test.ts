@@ -628,10 +628,10 @@ describe("integrationProblem", () => {
 
   it("asks for an extension update last", () => {
     expect(integrationProblem({ ...base, extension_version: "0.4.2", extension_old: true })).toBe(
-      "The ODM browser extension (0.4.2) is older than this ODM. Update it from your browser's extensions page.",
+      "The ODM browser extension (0.4.2) is older than this ODM. Choose Update extension, or reload it from your browser's extensions page.",
     );
     expect(integrationProblem({ ...base, extension_version: "", extension_old: true })).toBe(
-      "The ODM browser extension is older than this ODM. Update it from your browser's extensions page.",
+      "The ODM browser extension is older than this ODM. Choose Update extension, or reload it from your browser's extensions page.",
     );
     expect(integrationProblem({ ...base, pipe_running: false, extension_old: true })).toMatch(/^ODM couldn't/);
   });
