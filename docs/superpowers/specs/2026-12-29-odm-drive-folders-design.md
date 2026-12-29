@@ -1,6 +1,6 @@
 # ODM: Google Drive folders
 
-**Status:** draft, waiting for the user's approval.
+**Status:** approved by the user on 2026-12-29. Trials (section 0) come before the plan.
 **Goal:** the user gives ODM a Google Drive folder and gets every file in it, in the right subfolders, without zips, without counting parts and without watching over it.
 
 **Ships in:** the release after the next one. The build now being tested goes out first.
@@ -39,6 +39,24 @@ Each is a throwaway script. The results are added to this spec before the plan i
 | **Bigger batch:** a few GB of full downloads from a shared folder, to see when and how Google refuses | Lower the number of files at a time, or make the waits longer |
 | **Subfolders, a Google Doc, a shortcut, two files with the same name** | Adjust sections 1 and 2 |
 | **A folder of more than 1,000 files**, if one is available | ODM must notice an incomplete list and say so |
+
+### Results, 2026-12-29
+
+| Trial | Result |
+|---|---|
+| Private folder, list | Passed. Without a sign-in: 401. In the user's signed-in browser the same page lists the files |
+| Private file, download | Passed so far. Without a sign-in: redirect to `accounts.google.com`. ODM's test build took the direct link from the browser and got the real name, type (`image/jpeg`) and size (2,959,361 bytes). The finished file is still to be checked |
+| Bigger batch | 30 files, 1.48 GB, 3 at a time in 8 minutes: every file identical (MD5) to the copy from the Drive app, no refusal. Stopped there because the line became slow for every site. **Where Google's limit lies is still unknown** |
+| Subfolders | Passed. A parent folder lists its three subfolders with names and ids; an empty one gives an empty list; a wrong id gives 404 |
+| Google Sheet to `.xlsx` | Passed on Google's public sample. It redirects to `*.googleusercontent.com` and comes without a size or resume support |
+| Not tried | A Google Doc inside a private folder, a shortcut, two files with the same name, more than 1,000 files |
+
+What this changes:
+
+- 401 means private, 404 means missing; the two messages in section 1 can rely on that.
+- A converted Google file can't resume. After a pause or a dropped line it starts again.
+- The redirect to `googleusercontent.com` carries no cookies (section 3). Whether private Docs still convert that way must be checked first when building; if not, that host is added to the list.
+- The untried cases are the first steps of the plan. The folder's wait-and-retry rules stay as written, because the limit wasn't reached.
 
 ## 1. Adding a folder
 
