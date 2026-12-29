@@ -4,7 +4,9 @@ All notable changes to ODM are listed here. The format follows [Keep a Changelog
 
 The top versioned section becomes the "What's new" text of an update, so write it for users.
 
-## [Unreleased]
+## [0.6.0] - 2026-12-29
+
+Big downloads look after themselves: ODM checks that the queue fits on your drive, shows Google Drive's split zips as one row and extracts them with one click. Polite mode slows ODM down while you need the internet for something else. Update the ODM browser extension along with this version.
 
 ### Added
 
