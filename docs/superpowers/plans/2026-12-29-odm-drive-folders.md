@@ -2,6 +2,8 @@
 
 > **For agentic workers:** REQUIRED SUB-SKILL: superpowers:executing-plans, inline in one session. The user has ruled out subagent-driven work. Steps use checkbox (`- [ ]`) syntax for tracking.
 
+**Status:** approved by the user on 2026-12-29. Starts after the current version is released.
+
 **Goal:** the user gives ODM a shared or private Google Drive folder and gets every file in it, in its subfolders, without zips and without watching over it.
 
 **Architecture:** A new engine module, `drive/`, reads Google's folder page and classifies its refusals with pure functions. Each file is an ordinary row of the new kind `drive`, tied to a `folders` row, and runs through the existing file download with its sign-in added from memory. The queue holds back rows whose folder waits (Google said slow down, or the sign-in ran out) the same way it holds back rows that don't fit on the drive.
