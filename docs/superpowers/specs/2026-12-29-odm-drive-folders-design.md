@@ -45,7 +45,7 @@ Each is a throwaway script. The results are added to this spec before the plan i
 | Trial | Result |
 |---|---|
 | Private folder, list | Passed. Without a sign-in: 401. In the user's signed-in browser the same page lists the files |
-| Private file, download | Passed so far. Without a sign-in: redirect to `accounts.google.com`. ODM's test build took the direct link from the browser and got the real name, type (`image/jpeg`) and size (2,959,361 bytes). The finished file is still to be checked |
+| Private file, download | Passed. Without a sign-in: redirect to `accounts.google.com`. ODM's test build took the direct link from the browser and got the real name, type (`image/jpeg`) and size (2,959,361 bytes). It finished with the right size and starts as a JPEG |
 | Bigger batch | 30 files, 1.48 GB, 3 at a time in 8 minutes: every file identical (MD5) to the copy from the Drive app, no refusal. Stopped there because the line became slow for every site. **Where Google's limit lies is still unknown** |
 | Subfolders | Passed. A parent folder lists its three subfolders with names and ids; an empty one gives an empty list; a wrong id gives 404 |
 | Google Sheet to `.xlsx` | Passed on Google's public sample. It redirects to `*.googleusercontent.com` and comes without a size or resume support |
